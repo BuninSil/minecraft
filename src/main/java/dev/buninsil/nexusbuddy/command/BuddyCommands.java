@@ -25,6 +25,7 @@ public final class BuddyCommands {
                                 .executes(ctx -> ask(ctx.getSource(),
                                         net.minecraft.commands.arguments.MessageArgument.getMessage(ctx, "message").getString()))))
                 .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
+                .then(Commands.literal("inventory").executes(ctx -> inventory(ctx.getSource())))
                 .then(Commands.literal("help").executes(ctx -> help(ctx.getSource()))));
     }
 
@@ -84,9 +85,22 @@ public final class BuddyCommands {
         return 1;
     }
 
+    private static int inventory(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        BuddyEntity buddy = findBuddy(source);
+        if (buddy == null) {
+            source.sendFailure(Component.literal("Напарник не найден поблизости."));
+            return 0;
+        }
+        int delivered = buddy.deliverItems(player);
+        source.sendSuccess(() -> Component.literal("Нексус передал в инвентарь " + delivered
+                + " предметов. Если часть не поместилась, она осталась у него."), false);
+        return 1;
+    }
+
     private static int help(CommandSourceStack source) {
         source.sendSuccess(() -> Component.literal(
-                "Команды: /buddy summon · /buddy follow · /buddy stay · /buddy ask <сообщение> · /buddy status"), false);
+                "Команды: /buddy summon · /buddy follow · /buddy stay · /buddy ask <сообщение> · /buddy status · /buddy inventory"), false);
         return 1;
     }
 }
