@@ -190,10 +190,16 @@ public class BuddyEntity extends PathfinderMob {
         if (!(level() instanceof ServerLevel serverLevel)) return;
         for (ItemEntity itemEntity : serverLevel.getEntitiesOfClass(ItemEntity.class, getBoundingBox().inflate(3.0D))) {
             ItemStack stack = itemEntity.getItem();
-            BuddyLog.info("Collected drop near buddy: " + stack);
             ItemStack remainder = bag.addItem(stack.copy());
-            if (remainder.isEmpty()) itemEntity.discard();
-            else itemEntity.setItem(remainder);
+            if (remainder.isEmpty()) {
+                BuddyLog.info("Collected drop into buddy bag: " + stack);
+                itemEntity.discard();
+            } else {
+                if (remainder.getCount() < stack.getCount()) {
+                    BuddyLog.info("Partially collected drop: " + stack.getCount() + " -> " + remainder.getCount());
+                }
+                itemEntity.setItem(remainder);
+            }
         }
     }
 
