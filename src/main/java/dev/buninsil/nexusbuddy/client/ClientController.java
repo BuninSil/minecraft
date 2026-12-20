@@ -266,7 +266,7 @@ public final class ClientController {
                 }
                 state.add("inventory", inventory);
                 state.addProperty("containerId", player.containerMenu.containerId);
-                state.addProperty("containerTitle", player.containerMenu.getTitle().getString());
+                state.addProperty("containerType", player.containerMenu.getClass().getSimpleName());
                 JsonArray menuSlots = new JsonArray();
                 for (int i = 0; i < player.containerMenu.slots.size(); i++) {
                     ItemStack stack = player.containerMenu.getSlot(i).getItem();
