@@ -57,6 +57,14 @@ public final class BuddyAI {
         }
 
         String lower = message.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("отдай") || lower.contains("передай мне") || lower.contains("инвентарь")
+                || lower.contains("что у тебя")) {
+            int delivered = buddy.deliverItems(player);
+            player.sendSystemMessage(Component.literal("§b[Нексус] §fПередал " + delivered
+                    + " предметов. Если инвентарь заполнен, остаток оставил у себя."));
+            return;
+        }
+
         if ((lower.contains("собери") || lower.contains("добудь") || lower.contains("принеси")
                 || lower.contains("найди") || lower.contains("наруби"))
                 && (lower.contains("дерев") || lower.contains("бревн") || lower.contains("древесин") || lower.contains("ствол"))) {
