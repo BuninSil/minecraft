@@ -175,7 +175,18 @@ public final class ClientController {
                 state.addProperty("yaw", player.getYRot());
                 state.addProperty("pitch", player.getXRot());
                 state.addProperty("selectedSlot", player.getInventory().selected);
-                state.addProperty("dimension", mc.level.dimension().location().toString());
+                state.addProperty("mainHand", player.getMainHandItem().isEmpty() ? "" : player.getMainHandItem().getHoverName().getString());
+                state.addProperty("offHand", player.getOffhandItem().isEmpty() ? "" : player.getOffhandItem().getHoverName().getString());
+                state.addProperty("gameMode", mc.gameMode == null ? "unknown" : mc.gameMode.getPlayerMode().getName());
+                if (mc.hitResult != null) {
+                    state.addProperty("targetType", mc.hitResult.getType().name());
+                    if (mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult blockHit) {
+                        state.addProperty("targetBlock", mc.level.getBlockState(blockHit.getBlockPos()).getBlock().toString());
+                        state.addProperty("targetX", blockHit.getBlockPos().getX());
+                        state.addProperty("targetY", blockHit.getBlockPos().getY());
+                        state.addProperty("targetZ", blockHit.getBlockPos().getZ());
+                    }
+                }
                 state.addProperty("name", player.getGameProfile().getName());
                 JsonObject inventory = new JsonObject();
                 for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
