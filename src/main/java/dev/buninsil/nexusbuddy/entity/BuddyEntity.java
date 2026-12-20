@@ -98,7 +98,7 @@ public class BuddyEntity extends PathfinderMob {
         }
 
         if (targetBlock == null) {
-            targetBlock = findNearestLog(serverLevel);
+            targetBlock = findNearestLog(serverLevel, owner);
             if (targetBlock == null) {
                 finishWoodTask(owner);
                 return;
@@ -140,7 +140,6 @@ public class BuddyEntity extends PathfinderMob {
     private void collectNearbyDrops() {
         if (!(level() instanceof ServerLevel serverLevel)) return;
         for (ItemEntity itemEntity : serverLevel.getEntitiesOfClass(ItemEntity.class, getBoundingBox().inflate(3.0D))) {
-            if (itemEntity.getPickupDelay() > 0) continue;
             ItemStack stack = itemEntity.getItem();
             ItemStack remainder = bag.addItem(stack.copy());
             if (remainder.isEmpty()) itemEntity.discard();
