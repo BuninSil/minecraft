@@ -110,6 +110,10 @@ public final class ClientController {
             pairingToken = loadOrCreateToken();
             HttpServer instance = HttpServer.create(new InetSocketAddress("127.0.0.1", PORT), 0);
             instance.createContext("/health", exchange -> respond(exchange, 200, "{\"ok\":true,\"service\":\"nexusbuddy-client\"}"));
+            instance.createContext("/ui", exchange -> {
+                if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) { respond(exchange, 405, "{\"error\":\"GET required\"}"); return; }
+                respondHtml(exchange, 200, controlPanelHtml());
+            });
             instance.createContext("/state", exchange -> {
                 if (!authorized(exchange)) { respond(exchange, 401, "{\"error\":\"unauthorized\"}"); return; }
                 // State is returned on the next client tick through a bounded synchronous handoff.
@@ -321,6 +325,45 @@ public final class ClientController {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             respond(exchange, 503, "{\"error\":\"interrupted\"}");
+        }
+    }
+
+    private static String controlPanelHtml() {
+        String token = pairingToken == null ? "" : pairingToken;
+        return """
+                <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+                <title>Nexus Buddy</title><style>
+                *{box-sizing:border-box}body{margin:0;background:#10141c;color:#e8edf5;font:16px system-ui;display:grid;place-items:center;min-height:100vh}
+                main{width:min(720px,94vw);background:#1b2330;border:1px solid #344256;border-radius:18px;padding:24px;box-shadow:0 20px 70px #0008}
+                h1{margin:0 0 6px;font-size:26px}p{color:#aab8ca;margin-top:0}textarea{width:100%;min-height:110px;resize:vertical;background:#0e1520;color:#fff;border:1px solid #40516a;border-radius:10px;padding:12px;font:inherit}
+                button{border:0;border-radius:10px;padding:11px 16px;font-weight:700;cursor:pointer;margin:10px 8px 0 0;background:#75a7ff;color:#08111f}button.stop{background:#ff7777}
+                pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0e1520;border-radius:10px;padding:12px;color:#c5d3e4;max-height:300px;overflow:auto}
+                #status{color:#8ed6a4;font-weight:600;margin:12px 0}
+                </style></head><body><main><h1>Nexus Buddy</h1><p>Локальная панель управления вторым игроком Minecraft.</p>
+                <textarea id="task" placeholder="Например: подойди к ближайшему дереву и добудь несколько брёвен."></textarea>
+                <div><button id="start">Выполнить задачу</button><button class="stop" id="stop">Остановить</button><button id="refresh">Обновить состояние</button></div>
+                <div id="status">Подключение...</div><pre id="state">Ожидание данных игры</pre>
+                <script>
+                const token = "__TOKEN__";
+                async function api(path,body){const r=await fetch(path,{method:body?"POST":"GET",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});return await r.json();}
+                async function refresh(){try{const s=await api("/state");document.querySelector("#state").textContent=JSON.stringify(s,null,2);const a=await api("/agent/status");document.querySelector("#status").textContent=a.running?"ИИ выполняет задачу":"ИИ ожидает задачу";}catch(e){document.querySelector("#status").textContent="Ошибка связи с Minecraft: "+e;}}
+                document.querySelector("#start").onclick=async()=>{const task=document.querySelector("#task").value.trim();if(!task)return;try{const r=await api("/task",{task});document.querySelector("#status").textContent=r.accepted?"Задача принята":"Не удалось запустить: "+(r.error||"ошибка");}catch(e){document.querySelector("#status").textContent="Ошибка: "+e;}};
+                document.querySelector("#stop").onclick=async()=>{try{await api("/agent/stop",{});await refresh();}catch(e){document.querySelector("#status").textContent="Ошибка: "+e;}};
+                document.querySelector("#refresh").onclick=refresh;refresh();setInterval(refresh,3000);
+                </script></main></body></html>
+                """.replace("__TOKEN__", token);
+    }
+
+    private static void respondHtml(HttpExchange exchange, int status, String body) {
+        try {
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
+            exchange.getResponseHeaders().set("Cache-Control", "no-store");
+            exchange.getResponseHeaders().set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'");
+            exchange.sendResponseHeaders(status, bytes.length);
+            try (var output = exchange.getResponseBody()) { output.write(bytes); }
+        } catch (IOException ignored) {
+            BuddyLog.warn("Local control panel response could not be sent");
         }
     }
 
