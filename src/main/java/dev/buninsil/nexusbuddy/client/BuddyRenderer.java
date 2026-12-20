@@ -15,6 +15,6 @@ public final class BuddyRenderer extends MobRenderer<BuddyEntity, HumanoidModel<
 
     @Override
     public ResourceLocation getTextureLocation(BuddyEntity entity) {
-        return DefaultPlayerSkin.getDefaultSkin(entity.getUUID());
+        return DefaultPlayerSkin.get(entity.getUUID()).texture();
     }
 }
