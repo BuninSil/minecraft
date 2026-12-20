@@ -2,6 +2,11 @@ package dev.buninsil.nexusbuddy.ai;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.UnknownHostException;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.net.NoRouteToHostException;
+import javax.net.ssl.SSLException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -184,11 +189,52 @@ public final class BuddyAI {
             Thread.currentThread().interrupt();
             return "Запрос прерван.";
         } catch (IOException e) {
-            BuddyLog.error("Network error while contacting AI provider", e);
-            return "Не удалось подключиться к OpenRouter. Проверь интернет, VPN и доступность сервиса.";
+            String diagnosis = diagnoseNetworkError(e);
+            BuddyLog.error("Network error while contacting AI provider: " + diagnosis, e);
+            writeNetworkDiagnostic(uri, model, e, diagnosis);
+            return "Не удалось подключиться к API (" + diagnosis
+                    + "). Подробности: config/nexusbuddy-errors.log";
         } catch (Exception e) {
             BuddyLog.error("AI provider response could not be processed", e);
             return "Не удалось разобрать ответ API: " + safe(e.getMessage());
+        }
+    }
+
+
+    private static String diagnoseNetworkError(IOException error) {
+        Throwable root = error;
+        while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+        if (root instanceof UnknownHostException) return "DNS не смог найти сервер: " + safe(root.getMessage());
+        if (root instanceof ConnectException) return "соединение отклонено: " + safe(root.getMessage());
+        if (root instanceof SocketTimeoutException || root instanceof java.net.http.HttpTimeoutException)
+            return "истекло время ожидания ответа";
+        if (root instanceof NoRouteToHostException) return "нет маршрута до сервера: " + safe(root.getMessage());
+        if (root instanceof SSLException) return "ошибка TLS/сертификата: " + safe(root.getMessage());
+        return root.getClass().getSimpleName() + ": " + safe(root.getMessage());
+    }
+
+    private static void writeNetworkDiagnostic(URI uri, String model, IOException error, String diagnosis) {
+        Path path = FMLPaths.CONFIGDIR.get().resolve("nexusbuddy-errors.log");
+        StringBuilder report = new StringBuilder();
+        report.append("[").append(java.time.LocalDateTime.now()).append("] API connection failure\\n")
+                .append("Host: ").append(uri.getHost() == null ? "(unknown)" : uri.getHost()).append("\\n")
+                .append("Model: ").append(redactSecrets(model)).append("\\n")
+                .append("Diagnosis: ").append(redactSecrets(diagnosis)).append("\\n");
+        Throwable current = error;
+        int depth = 0;
+        while (current != null && depth++ < 8) {
+            report.append("Cause ").append(depth).append(": ")
+                    .append(current.getClass().getName()).append(": ")
+                    .append(redactSecrets(current.getMessage())).append("\\n");
+            current = current.getCause();
+        }
+        report.append("\\n");
+        try {
+            Files.createDirectories(path.getParent());
+            Files.writeString(path, report.toString(), StandardCharsets.UTF_8,
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        } catch (IOException logError) {
+            BuddyLog.error("Could not write dedicated API diagnostic file", logError);
         }
     }
 
