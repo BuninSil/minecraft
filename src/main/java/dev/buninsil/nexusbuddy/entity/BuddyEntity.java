@@ -35,6 +35,9 @@ public class BuddyEntity extends PathfinderMob {
     private String task = "idle";
     private BlockPos targetBlock;
     private int actionCooldown;
+    private int breakingTicks;
+    private BlockPos breakingTarget;
+    private int pickupMessageCooldown;
 
     public BuddyEntity(EntityType<? extends BuddyEntity> type, Level level) {
         super(type, level);
@@ -86,6 +89,7 @@ public class BuddyEntity extends PathfinderMob {
         super.tick();
         if (level().isClientSide || !(level() instanceof ServerLevel serverLevel)) return;
         if (actionCooldown > 0) actionCooldown--;
+        if (pickupMessageCooldown > 0) pickupMessageCooldown--;
         collectNearbyDrops();
         if (!"gather_logs".equals(task) || actionCooldown > 0) return;
 
@@ -113,6 +117,8 @@ public class BuddyEntity extends PathfinderMob {
         if (!state.is(BlockTags.LOGS)) {
             BuddyLog.warn("Selected log target is no longer a log: " + targetBlock);
             targetBlock = null;
+            breakingTarget = null;
+            breakingTicks = 0;
             getNavigation().stop();
             return;
         }
@@ -146,12 +152,32 @@ public class BuddyEntity extends PathfinderMob {
         getNavigation().stop();
         getLookControl().setLookAt(targetBlock.getX() + 0.5D, targetBlock.getY() + 0.5D,
                 targetBlock.getZ() + 0.5D);
+        if (!targetBlock.equals(breakingTarget)) {
+            breakingTarget = targetBlock.immutable();
+            float hardness = state.getDestroySpeed(serverLevel, targetBlock);
+            if (hardness < 0.0F) {
+                BuddyLog.warn("Refusing to break unbreakable log at " + targetBlock);
+                targetBlock = null;
+                breakingTarget = null;
+                actionCooldown = 20;
+                return;
+            }
+            breakingTicks = Math.max(8, Math.min(80, (int) Math.ceil(30.0D * Math.max(0.25D, hardness))));
+            BuddyLog.info("Started survival-style log breaking at " + targetBlock
+                    + " | hardness=" + hardness + " | ticks=" + breakingTicks);
+        }
+        if (breakingTicks > 0) {
+            breakingTicks--;
+            return;
+        }
         BlockPos brokenTarget = targetBlock;
         boolean broken = serverLevel.destroyBlock(brokenTarget, true, this);
-        BuddyLog.info("Attempted to break log " + brokenTarget + " | success=" + broken
+        BuddyLog.info("Finished survival-style log break " + brokenTarget + " | success=" + broken
                 + " | blockAfter=" + serverLevel.getBlockState(brokenTarget));
-        actionCooldown = broken ? 12 : 20;
+        actionCooldown = broken ? 8 : 20;
         targetBlock = null;
+        breakingTarget = null;
+        breakingTicks = 0;
     }
 
     private BlockPos findNearestLog(ServerLevel level, ServerPlayer owner) {
@@ -188,19 +214,53 @@ public class BuddyEntity extends PathfinderMob {
 
     private void collectNearbyDrops() {
         if (!(level() instanceof ServerLevel serverLevel)) return;
-        for (ItemEntity itemEntity : serverLevel.getEntitiesOfClass(ItemEntity.class, getBoundingBox().inflate(3.0D))) {
-            ItemStack stack = itemEntity.getItem();
-            ItemStack remainder = bag.addItem(stack.copy());
-            if (remainder.isEmpty()) {
-                BuddyLog.info("Collected drop into buddy bag: " + stack);
-                itemEntity.discard();
-            } else {
-                if (remainder.getCount() < stack.getCount()) {
-                    BuddyLog.info("Partially collected drop: " + stack.getCount() + " -> " + remainder.getCount());
-                }
-                itemEntity.setItem(remainder);
+        ServerPlayer owner = ownerId == null ? null : serverLevel.getServer().getPlayerList().getPlayer(ownerId);
+        int collected = 0;
+        for (ItemEntity itemEntity : serverLevel.getEntitiesOfClass(ItemEntity.class, getBoundingBox().inflate(5.0D))) {
+            ItemStack remainder = itemEntity.getItem().copy();
+            int originalCount = remainder.getCount();
+
+            // Deliver directly when the owner is nearby; store any overflow in the buddy's bag.
+            if (owner != null && owner.isAlive() && distanceToSqr(owner) <= 64.0D) {
+                owner.getInventory().add(remainder);
+            }
+            if (!remainder.isEmpty()) remainder = bag.addItem(remainder);
+            int accepted = originalCount - remainder.getCount();
+            if (accepted > 0) collected += accepted;
+
+            if (remainder.isEmpty()) itemEntity.discard();
+            else itemEntity.setItem(remainder);
+        }
+        if (collected > 0) {
+            BuddyLog.info("Picked up " + collected + " dropped item(s); bagItems=" + countBagItems());
+            if (owner != null && pickupMessageCooldown == 0) {
+                owner.sendSystemMessage(Component.literal("§b[Нексус] §fПодобрал предметы: "
+                        + collected + ". " + (countBagItems() > 0 ? "Часть храню у себя." : "Передал тебе.")));
+                pickupMessageCooldown = 40;
             }
         }
+    }
+
+    private int countBagItems() {
+        int count = 0;
+        for (int i = 0; i < bag.getContainerSize(); i++) count += bag.getItem(i).getCount();
+        return count;
+    }
+
+    public int deliverItems(ServerPlayer owner) {
+        int delivered = 0;
+        for (int i = 0; i < bag.getContainerSize(); i++) {
+            ItemStack stack = bag.getItem(i);
+            if (stack.isEmpty()) continue;
+            int before = stack.getCount();
+            ItemStack remainder = stack.copy();
+            owner.getInventory().add(remainder);
+            delivered += before - remainder.getCount();
+            bag.setItem(i, remainder);
+        }
+        BuddyLog.info("Manual item delivery to " + owner.getGameProfile().getName()
+                + " | delivered=" + delivered + " | remaining=" + countBagItems());
+        return delivered;
     }
 
     private void finishWoodTask(ServerPlayer owner) {
@@ -210,14 +270,7 @@ public class BuddyEntity extends PathfinderMob {
             actionCooldown = 20;
             return;
         }
-        int delivered = 0;
-        for (int i = 0; i < bag.getContainerSize(); i++) {
-            ItemStack stack = bag.getItem(i);
-            if (stack.isEmpty()) continue;
-            int count = stack.getCount();
-            if (owner.getInventory().add(stack.copy())) delivered += count;
-            bag.setItem(i, ItemStack.EMPTY);
-        }
+        int delivered = deliverItems(owner);
         task = "idle";
         following = true;
         BuddyLog.info("Wood task finished for owner " + owner.getGameProfile().getName()
