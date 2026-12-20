@@ -1,6 +1,7 @@
 package dev.buninsil.nexusbuddy.client;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -9,6 +10,10 @@ import dev.buninsil.nexusbuddy.NexusBuddy;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -194,6 +199,40 @@ public final class ClientController {
                     if (!stack.isEmpty()) inventory.addProperty(Integer.toString(i), stack.getCount() + "x " + stack.getHoverName().getString());
                 }
                 state.add("inventory", inventory);
+
+                // Compact local world observation for an external planner.
+                JsonArray nearbyBlocks = new JsonArray();
+                BlockPos origin = player.blockPosition();
+                for (int dx = -5; dx <= 5; dx++) {
+                    for (int dy = -2; dy <= 3; dy++) {
+                        for (int dz = -5; dz <= 5; dz++) {
+                            BlockPos pos = origin.offset(dx, dy, dz);
+                            var blockState = mc.level.getBlockState(pos);
+                            if (!blockState.isAir()) {
+                                JsonObject block = new JsonObject();
+                                block.addProperty("x", pos.getX());
+                                block.addProperty("y", pos.getY());
+                                block.addProperty("z", pos.getZ());
+                                block.addProperty("id", net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(blockState.getBlock()).toString());
+                                nearbyBlocks.add(block);
+                            }
+                        }
+                    }
+                }
+                state.add("nearbyBlocks", nearbyBlocks);
+
+                JsonArray nearbyEntities = new JsonArray();
+                for (Entity entity : mc.level.getEntities(player, new AABB(player.blockPosition()).inflate(8))) {
+                    JsonObject seen = new JsonObject();
+                    seen.addProperty("type", net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString());
+                    seen.addProperty("x", entity.getX());
+                    seen.addProperty("y", entity.getY());
+                    seen.addProperty("z", entity.getZ());
+                    seen.addProperty("name", entity.getName().getString());
+                    if (entity instanceof LivingEntity living) seen.addProperty("health", living.getHealth());
+                    nearbyEntities.add(seen);
+                }
+                state.add("nearbyEntities", nearbyEntities);
                 result[0] = state.toString();
             }
             synchronized (lock) { lock.notifyAll(); }
