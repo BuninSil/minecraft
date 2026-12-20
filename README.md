@@ -53,11 +53,11 @@ Example:
 
 ```properties
 endpoint=https://openrouter.ai/api/v1/chat/completions
-model=
+model=openrouter/free
 api_key=
 ```
 
-Choose an OpenAI-compatible provider and a model that is currently available on its free tier, then fill in all three values and restart the game/server. Free tiers have rate limits and can change without notice. OpenRouter is only the default endpoint example; no model or free quota is guaranteed.
+The default model is OpenRouter's `openrouter/free` router. Create a free OpenRouter account and API key, then paste only the key into `api_key=`. The router automatically selects an available free model. OpenRouter currently documents a 50-request/day free limit for accounts without purchased credits; availability and limits can change. No payment is needed for the free router.
 
 **Never put your API key in source code, screenshots, issue reports, or Git commits.** Keep the config file local. If you accidentally publish a key, revoke it immediately.
 
