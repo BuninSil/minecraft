@@ -4,6 +4,7 @@ import java.util.EnumSet;
 import java.util.UUID;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -105,22 +106,36 @@ public class BuddyEntity extends PathfinderMob {
             }
         }
 
-        double distance = distanceToSqr(targetBlock.getX() + 0.5D, targetBlock.getY() + 0.5D, targetBlock.getZ() + 0.5D);
-        if (distance > 9.0D) {
-            getNavigation().moveTo(targetBlock.getX() + 0.5D, targetBlock.getY(), targetBlock.getZ() + 0.5D, 1.0D);
+        BlockState state = serverLevel.getBlockState(targetBlock);
+        if (!state.is(BlockTags.LOGS)) {
+            targetBlock = null;
+            getNavigation().stop();
+            return;
+        }
+
+        // Navigate to a clear block beside the trunk, never into the log itself.
+        BlockPos approach = findApproachPosition(serverLevel, targetBlock);
+        if (approach == null) {
+            getNavigation().stop();
+            actionCooldown = 20;
+            targetBlock = null;
+            return;
+        }
+
+        double distanceToApproach = distanceToSqr(
+                approach.getX() + 0.5D, approach.getY(), approach.getZ() + 0.5D);
+        if (distanceToApproach > 3.2D) {
+            var path = getNavigation().createPath(approach, 0);
+            if (path != null) getNavigation().moveTo(path, 1.0D);
             actionCooldown = 10;
             return;
         }
 
-        BlockState state = serverLevel.getBlockState(targetBlock);
-        if (state.is(BlockTags.LOGS)) {
-            boolean broken = serverLevel.destroyBlock(targetBlock, true, this);
-            actionCooldown = 12;
-            if (broken) {
-                getLookControl().setLookAt(targetBlock.getX() + 0.5D, targetBlock.getY() + 0.5D,
-                        targetBlock.getZ() + 0.5D);
-            }
-        }
+        getNavigation().stop();
+        getLookControl().setLookAt(targetBlock.getX() + 0.5D, targetBlock.getY() + 0.5D,
+                targetBlock.getZ() + 0.5D);
+        boolean broken = serverLevel.destroyBlock(targetBlock, true, this);
+        actionCooldown = broken ? 12 : 20;
         targetBlock = null;
     }
 
@@ -133,6 +148,25 @@ public class BuddyEntity extends PathfinderMob {
             if (pos.distToCenterSqr(owner.position()) < 16.0D) continue;
             double d = pos.distToCenterSqr(position());
             if (d < bestDistance) { bestDistance = d; best = pos.immutable(); }
+        }
+        return best;
+    }
+
+    private BlockPos findApproachPosition(ServerLevel level, BlockPos log) {
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        int[][] offsets = {{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}};
+        for (int[] offset : offsets) {
+            BlockPos candidate = new BlockPos(log.getX() + offset[0], log.getY(), log.getZ() + offset[1]);
+            if (!level.getBlockState(candidate).isAir() || !level.getBlockState(candidate.above()).isAir()) continue;
+            if (!level.getBlockState(candidate.below()).isFaceSturdy(level, candidate.below(), Direction.UP)) continue;
+            var path = getNavigation().createPath(candidate, 0);
+            if (path == null || !path.canReach()) continue;
+            double distance = candidate.distToCenterSqr(position());
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = candidate;
+            }
         }
         return best;
     }
