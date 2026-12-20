@@ -11,8 +11,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
+import java.util.regex.Pattern;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraft.network.chat.Component;
@@ -26,6 +28,8 @@ import net.neoforged.fml.loading.FMLPaths;
 public final class BuddyAI {
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(12)).build();
+    private static final Pattern API_KEY = Pattern.compile("(?i)(sk-or-v1-[A-Za-z0-9_-]+|sk-[A-Za-z0-9_-]{16,})");
+    private static final Pattern BEARER = Pattern.compile("(?i)Bearer\\s+[^\\s\\\"]+");
 
     private BuddyAI() {}
 
@@ -79,12 +83,21 @@ public final class BuddyAI {
         BuddyLog.info("Sending AI request; endpoint/model configured values will be checked (API key is never logged)");
         player.sendSystemMessage(Component.literal("§b[Нексус]§7 Думаю..."));
         CompletableFuture.supplyAsync(() -> callProvider(message))
-                .thenAccept(answer -> player.getServer().execute(() ->
-                        player.sendSystemMessage(Component.literal("§b[Нексус] §f" + answer))))
+                .thenAccept(answer -> {
+                    if (player.getServer() != null) {
+                        player.getServer().execute(() -> {
+                            if (player.isAlive()) player.sendSystemMessage(Component.literal("§b[Нексус] §f" + answer));
+                        });
+                    }
+                })
                 .exceptionally(error -> {
                     BuddyLog.error("Asynchronous AI request failed", error);
-                    player.getServer().execute(() -> player.sendSystemMessage(Component.literal(
-                            "§c[Нексус] Не удалось связаться с ИИ: " + safe(error.getMessage()))));
+                    if (player.getServer() != null) {
+                        player.getServer().execute(() -> {
+                            if (player.isAlive()) player.sendSystemMessage(Component.literal(
+                                    "§c[Нексус] Не удалось связаться с ИИ: " + safe(error.getMessage())));
+                        });
+                    }
                     return null;
                 });
     }
@@ -98,6 +111,17 @@ public final class BuddyAI {
             BuddyLog.warn("AI provider configuration is incomplete (endpoint/model/API key missing)");
             return "Я пока без подключённого мозга. Открой config/nexusbuddy.properties и укажи endpoint, model и api_key. "
                     + "Ключ хранится только у тебя локально.";
+        }
+
+        final URI uri;
+        try {
+            uri = URI.create(endpoint);
+            if (!"https".equalsIgnoreCase(uri.getScheme())) {
+                return "Небезопасный адрес API: endpoint должен начинаться с https://.";
+            }
+        } catch (IllegalArgumentException invalidUri) {
+            BuddyLog.error("Invalid AI provider endpoint URI", invalidUri);
+            return "Неверный endpoint в config/nexusbuddy.properties. Проверь адрес API.";
         }
 
         JsonObject body = new JsonObject();
@@ -116,30 +140,101 @@ public final class BuddyAI {
         messages.add(user);
         body.add("messages", messages);
 
-        HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint))
-                .timeout(Duration.ofSeconds(35))
+        HttpRequest request = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofSeconds(45))
                 .header("Content-Type", "application/json")
                 .header("Authorization", "Bearer " + apiKey)
+                .header("HTTP-Referer", "https://github.com/BuninSil/minecraft")
+                .header("X-Title", "Nexus Buddy")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8))
                 .build();
         try {
-            HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
-            BuddyLog.info("AI provider returned HTTP " + response.statusCode());
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                BuddyLog.warn("AI provider HTTP error: " + response.statusCode() + "; response body omitted from log");
-                return "API вернул HTTP " + response.statusCode() + ". Проверь endpoint, модель и лимиты ключа.";
+            HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            int status = response.statusCode();
+            BuddyLog.info("AI provider returned HTTP " + status + " for model " + model);
+            if (status < 200 || status >= 300) {
+                String detail = extractProviderError(response.body());
+                String safeDetail = redactSecrets(detail);
+                BuddyLog.warn("AI provider HTTP " + status + " response: " + truncate(safeDetail, 700));
+                return explainHttpError(status, safeDetail);
             }
+
             JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
-            return json.getAsJsonArray("choices").get(0).getAsJsonObject()
-                    .getAsJsonObject("message").get("content").getAsString();
+            JsonArray choices = json.has("choices") && json.get("choices").isJsonArray()
+                    ? json.getAsJsonArray("choices") : null;
+            if (choices == null || choices.isEmpty()) {
+                String detail = extractProviderError(response.body());
+                BuddyLog.warn("AI provider returned HTTP 200 without choices: " + truncate(redactSecrets(detail), 500));
+                return "OpenRouter ответил без текста (пустой список choices). Попробуй другую модель.";
+            }
+            JsonObject choice = choices.get(0).getAsJsonObject();
+            JsonObject responseMessage = choice.has("message") && choice.get("message").isJsonObject()
+                    ? choice.getAsJsonObject("message") : null;
+            if (responseMessage == null || !responseMessage.has("content")
+                    || responseMessage.get("content").isJsonNull()) {
+                BuddyLog.warn("AI provider returned a choice without message content");
+                return "Модель вернула пустой ответ. Попробуй повторить запрос или выбрать другую модель.";
+            }
+            JsonElement content = responseMessage.get("content");
+            String answer = content.isJsonPrimitive() ? content.getAsString() : content.toString();
+            if (answer.isBlank()) return "Модель вернула пустой ответ. Попробуй ещё раз.";
+            return answer;
         } catch (InterruptedException e) {
             BuddyLog.warn("AI provider request interrupted");
             Thread.currentThread().interrupt();
             return "Запрос прерван.";
+        } catch (IOException e) {
+            BuddyLog.error("Network error while contacting AI provider", e);
+            return "Не удалось подключиться к OpenRouter. Проверь интернет, VPN и доступность сервиса.";
         } catch (Exception e) {
-            BuddyLog.error("AI provider request failed", e);
-            return "Ошибка API: " + safe(e.getMessage());
+            BuddyLog.error("AI provider response could not be processed", e);
+            return "Не удалось разобрать ответ API: " + safe(e.getMessage());
         }
+    }
+
+    private static String explainHttpError(int status, String detail) {
+        String suffix = detail == null || detail.isBlank() ? "" : " Подробности: " + truncate(detail, 350);
+        return switch (status) {
+            case 400 -> "OpenRouter отклонил запрос (HTTP 400). Проверь выбранную модель и формат запроса." + suffix;
+            case 401 -> "OpenRouter не принял API-ключ (HTTP 401). Создай новый активный ключ и замени api_key в конфиге." + suffix;
+            case 402 -> "У OpenRouter недостаточно кредитов или бесплатная модель сейчас недоступна (HTTP 402)." + suffix;
+            case 403 -> "OpenRouter запретил запрос (HTTP 403). Проверь ограничения ключа и доступ к модели." + suffix;
+            case 404 -> "OpenRouter не нашёл endpoint или модель (HTTP 404). Проверь endpoint и model." + suffix;
+            case 429 -> "Лимит запросов OpenRouter исчерпан (HTTP 429). Подожди сброса лимита или попробуй позже." + suffix;
+            case 500, 502, 503, 504 -> "Сбой на стороне OpenRouter или выбранного провайдера (HTTP " + status + "). Попробуй позже." + suffix;
+            default -> "OpenRouter вернул HTTP " + status + "." + suffix;
+        };
+    }
+
+    private static String extractProviderError(String responseBody) {
+        if (responseBody == null || responseBody.isBlank()) return "Пустое тело ответа";
+        try {
+            JsonObject json = JsonParser.parseString(responseBody).getAsJsonObject();
+            if (json.has("error")) {
+                JsonElement error = json.get("error");
+                if (error.isJsonObject()) {
+                    JsonObject object = error.getAsJsonObject();
+                    if (object.has("message") && !object.get("message").isJsonNull())
+                        return object.get("message").getAsString();
+                    return object.toString();
+                }
+                return error.getAsString();
+            }
+            return truncate(responseBody, 700);
+        } catch (Exception ignored) {
+            return truncate(responseBody, 700);
+        }
+    }
+
+    private static String redactSecrets(String value) {
+        if (value == null) return "";
+        return BEARER.matcher(API_KEY.matcher(value).replaceAll("[REDACTED_API_KEY]"))
+                .replaceAll("Bearer [REDACTED]");
+    }
+
+    private static String truncate(String value, int max) {
+        if (value == null) return "";
+        return value.length() <= max ? value : value.substring(0, max) + "...";
     }
 
     private static Properties loadConfig() {
@@ -161,13 +256,12 @@ public final class BuddyAI {
             }
         } catch (IOException error) {
             BuddyLog.error("Could not read or create AI configuration at " + path, error);
-            // The caller gets the local setup hint instead of crashing the server.
         }
         return properties;
     }
 
     private static String safe(String value) {
-        if (value == null || value.isBlank()) return "неизвестная ошибка";
-        return value.length() > 180 ? value.substring(0, 180) : value;
+        if (value == null || value.isBlank()) return "причина не указана (проверь errors.log)";
+        return truncate(redactSecrets(value), 180);
     }
 }
