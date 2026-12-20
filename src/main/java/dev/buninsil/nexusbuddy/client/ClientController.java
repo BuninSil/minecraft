@@ -131,6 +131,12 @@ public final class ClientController {
                     respond(exchange, 400, "{\"error\":\"invalid json\"}");
                 }
             });
+            instance.createContext("/agent/status", exchange -> {
+                if (!authorized(exchange)) { respond(exchange, 401, "{\"error\":\"unauthorized\"}"); return; }
+                JsonObject status = new JsonObject();
+                status.addProperty("running", ClientAgent.isRunning());
+                respond(exchange, 200, status.toString());
+            });
             instance.createContext("/agent/stop", exchange -> {
                 if (!authorized(exchange)) { respond(exchange, 401, "{\"error\":\"unauthorized\"}"); return; }
                 ClientAgent.stop();
