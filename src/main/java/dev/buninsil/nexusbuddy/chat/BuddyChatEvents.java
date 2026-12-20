@@ -1,8 +1,9 @@
 package dev.buninsil.nexusbuddy.chat;
 
-import dev.buninsil.nexusbuddy.NexusBuddy;
 import dev.buninsil.nexusbuddy.BuddyLog;
+import dev.buninsil.nexusbuddy.NexusBuddy;
 import dev.buninsil.nexusbuddy.ai.BuddyAI;
+import dev.buninsil.nexusbuddy.config.NexusConfig;
 import net.minecraft.network.chat.Component;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -23,10 +24,19 @@ public final class BuddyChatEvents {
         String request = message.replaceFirst("(?i)^@?(нексус|nexus)[,: ]*", "").trim();
         if (request.isBlank()) request = "Привет!";
         try {
+            NexusConfig cfg = NexusConfig.load();
+            if (!cfg.legacyMobEnabled()) {
+                // New architecture: real second client is controlled via local bridge/UI.
+                // Do not spawn the old server-side mob.
+                event.getPlayer().sendSystemMessage(Component.literal(
+                        "§b[Нексус] §fРежим legacy-моба отключён. Запусти второй клиент Nexus Buddy и управляй им через http://127.0.0.1:"
+                                + cfg.bridgePort() + "/ui или через панель лаунчера."));
+                return;
+            }
             BuddyAI.handleChat(event.getPlayer(), request);
         } catch (Exception exception) {
             BuddyLog.error("Unhandled exception while processing chat command", exception);
-            event.getPlayer().sendSystemMessage(Component.literal("§c[Нексус] Ошибка обработки команды. Подробности записаны в mods/nexusbuddy/errors.log"));
+            event.getPlayer().sendSystemMessage(Component.literal("§c[Нексус] Ошибка обработки команды. Подробности в config/nexusbuddy-errors.log"));
         }
     }
 }

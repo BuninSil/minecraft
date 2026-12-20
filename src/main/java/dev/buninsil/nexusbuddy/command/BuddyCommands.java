@@ -30,6 +30,11 @@ public final class BuddyCommands {
     }
 
     private static int summon(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        dev.buninsil.nexusbuddy.config.NexusConfig cfg = dev.buninsil.nexusbuddy.config.NexusConfig.load();
+        if (!cfg.legacyMobEnabled()) {
+            source.sendFailure(net.minecraft.network.chat.Component.literal("Legacy-моб отключён (legacy_mob_enabled=false). Используй второй клиент Nexus Buddy и панель /ui."));
+            return 0;
+        }
         ServerPlayer player = source.getPlayerOrException();
         ServerLevel level = player.serverLevel();
         BuddyEntity buddy = ModEntities.BUDDY.get().create(level);
