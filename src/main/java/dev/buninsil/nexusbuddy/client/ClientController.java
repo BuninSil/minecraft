@@ -172,7 +172,6 @@ public final class ClientController {
                             }
                             case "drop" -> {
                                 boolean all = json.has("all") && json.get("all").getAsBoolean();
-                                mc.gameMode.handleInventoryButtonClick(player.containerMenu.containerId, all ? 1 : 0);
                                 if (player.containerMenu == player.inventoryMenu) {
                                     mc.gameMode.handleInventoryMouseClick(player.inventoryMenu.containerId, player.getInventory().selected + 36, all ? 1 : 0, ClickType.THROW, player);
                                 }
