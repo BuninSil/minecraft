@@ -40,6 +40,7 @@ public final class ClientController {
 
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
+        startServer();
         Minecraft minecraft = Minecraft.getInstance();
         Runnable task;
         while ((task = MAIN_THREAD.poll()) != null) {
@@ -81,29 +82,6 @@ public final class ClientController {
             instance.createContext("/health", exchange -> respond(exchange, 200, "{\"ok\":true,\"service\":\"nexusbuddy-client\"}"));
             instance.createContext("/state", exchange -> {
                 if (!authorized(exchange)) { respond(exchange, 401, "{\"error\":\"unauthorized\"}"); return; }
-                MAIN_THREAD.add(() -> {
-                    Minecraft mc = Minecraft.getInstance();
-                    LocalPlayer player = mc.player;
-                    if (player == null) return;
-                    JsonObject state = new JsonObject();
-                    state.addProperty("dimension", mc.level.dimension().location().toString());
-                    state.addProperty("x", player.getX());
-                    state.addProperty("y", player.getY());
-                    state.addProperty("z", player.getZ());
-                    state.addProperty("health", player.getHealth());
-                    state.addProperty("maxHealth", player.getMaxHealth());
-                    state.addProperty("food", player.getFoodData().getFoodLevel());
-                    state.addProperty("saturation", player.getFoodData().getSaturationLevel());
-                    state.addProperty("onGround", player.onGround());
-                    state.addProperty("name", player.getGameProfile().getName());
-                    JsonObject inventory = new JsonObject();
-                    for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-                        ItemStack stack = player.getInventory().getItem(i);
-                        if (!stack.isEmpty()) inventory.addProperty(Integer.toString(i), stack.getCount() + "x " + stack.getItem().toString());
-                    }
-                    state.add("inventory", inventory);
-                    respond(exchange, 200, state.toString());
-                });
                 // State is returned on the next client tick through a bounded synchronous handoff.
                 waitForState(exchange);
             });
