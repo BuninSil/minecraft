@@ -8,7 +8,7 @@ Nexus must appear on the server as a separate, ordinary player session. It must 
 
 ## Proposed runtime
 
-1. Launch a second Minecraft 1.21.1 NeoForge client using the same modpack as the user's main client.
+1. Create a separate game directory/profile for a second Minecraft 1.21.1 NeoForge client. Copy the user's existing mods folder into it with `tools/prepare-second-client.ps1` (source defaults to `%APPDATA%\\TLauncher\\legacy\\Minecraft\\game\\mods`). The script copies the full `mods` directory and never changes the original. The second profile must still use the same Minecraft and NeoForge versions; copying JARs cannot install the loader or resolve version mismatches.
 2. Sign that client into the target server as a separate account/session. On an online-mode server this normally means a second legitimate Minecraft account. Offline-mode servers may permit a distinct test nickname, depending on server policy.
 3. Install Nexus Client Controller in that second client. It exposes a loopback-only control endpoint on 127.0.0.1, with a locally generated pairing secret. No public network listener.
 4. A lightweight local controller sends observations and receives action plans from a free OpenAI-compatible cloud model. The API key remains in a local config file. No local LLM is required.
