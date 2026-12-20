@@ -50,7 +50,7 @@ public final class BuddyLog {
                     Files.writeString(ERRORS, line, StandardCharsets.UTF_8,
                             StandardOpenOption.CREATE, StandardOpenOption.APPEND);
                 }
-                if (line.contains("SESSION_START")) {
+                if (line.toString().contains("SESSION_START")) {
                     Files.writeString(SESSION, line, StandardCharsets.UTF_8,
                             StandardOpenOption.CREATE, StandardOpenOption.APPEND);
                 }
