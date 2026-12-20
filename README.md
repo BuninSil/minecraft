@@ -46,6 +46,16 @@ Commands:
 - `/buddy status`
 - `/buddy ask <message>`
 
+## Diagnostic logs
+
+On startup the mod creates a `mods/nexusbuddy/` folder in the game/server working directory:
+
+- `nexusbuddy.log` — full event timeline with timestamps and thread names.
+- `errors.log` — warnings, errors, and exception stack traces.
+- `session.log` — startup/session markers.
+
+Logs include chat triggers, companion spawn, task start/finish, target block coordinates, navigation path results, block-breaking results, collected drops, and AI provider HTTP/errors. API keys and authorization headers are never written to logs. On a dedicated server, collect the files from the server's own `mods/nexusbuddy/` directory, not the client folder.
+
 ## Optional AI setup
 
 On first launch, the mod creates:
