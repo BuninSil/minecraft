@@ -1,4 +1,8 @@
 name: Build mod
+concurrency:
+  group: nexusbuddy-build-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [ main ]
