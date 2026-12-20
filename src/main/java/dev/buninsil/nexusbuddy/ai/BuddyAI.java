@@ -17,6 +17,9 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import dev.buninsil.nexusbuddy.entity.BuddyEntity;
+import dev.buninsil.nexusbuddy.entity.ModEntities;
 import net.neoforged.fml.loading.FMLPaths;
 
 public final class BuddyAI {
@@ -24,6 +27,49 @@ public final class BuddyAI {
             .connectTimeout(Duration.ofSeconds(12)).build();
 
     private BuddyAI() {}
+
+    public static void handleChat(ServerPlayer player, String message) {
+        ServerLevel level = player.serverLevel();
+        BuddyEntity buddy = level.getEntitiesOfClass(BuddyEntity.class, player.getBoundingBox().inflate(96.0D),
+                b -> player.getUUID().equals(b.getOwnerId())).stream().findFirst().orElse(null);
+        if (buddy == null) {
+            buddy = ModEntities.BUDDY.get().create(level);
+            if (buddy == null) {
+                player.sendSystemMessage(Component.literal("§c[Нексус] Не получилось появиться в мире."));
+                return;
+            }
+            buddy.moveTo(player.getX() + 1.0D, player.getY(), player.getZ() + 1.0D, player.getYRot(), 0.0F);
+            buddy.setOwner(player);
+            level.addFreshEntity(buddy);
+            player.sendSystemMessage(Component.literal("§b[Нексус] §fЯ здесь. Можешь просто написать «Нексус, ...»."));
+        }
+
+        String lower = message.toLowerCase(java.util.Locale.ROOT);
+        if ((lower.contains("собери") || lower.contains("добудь") || lower.contains("принеси")
+                || lower.contains("найди") || lower.contains("наруби"))
+                && (lower.contains("дерев") || lower.contains("бревн") || lower.contains("древесин") || lower.contains("ствол"))) {
+            buddy.startWoodTask();
+            player.sendSystemMessage(Component.literal("§b[Нексус] §fПонял. Ищу деревья поблизости, нарублю и принесу тебе."));
+            return;
+        }
+        if (lower.contains("следуй") || lower.contains("иди за мной") || lower.contains("ко мне")) {
+            buddy.stopTask();
+            player.sendSystemMessage(Component.literal("§b[Нексус] §fИду за тобой."));
+            return;
+        }
+        if (lower.contains("стой") || lower.contains("останься") || lower.contains("жди здесь")) {
+            buddy.setFollowing(false);
+            buddy.getNavigation().stop();
+            player.sendSystemMessage(Component.literal("§b[Нексус] §fОстаюсь здесь."));
+            return;
+        }
+        if (lower.contains("статус") || lower.contains("что делаешь")) {
+            player.sendSystemMessage(Component.literal("§b[Нексус] §fСейчас: " + buddy.getTask()
+                    + (buddy.isFollowing() ? ", следую за тобой." : ", жду здесь.")));
+            return;
+        }
+        ask(player, message);
+    }
 
     public static void ask(ServerPlayer player, String message) {
         player.sendSystemMessage(Component.literal("§b[Нексус]§7 Думаю..."));
