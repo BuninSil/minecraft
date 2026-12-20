@@ -10,11 +10,14 @@ The project is intentionally designed to run locally with your Minecraft world. 
 - `/buddy summon` spawns your companion.
 - `/buddy follow` and `/buddy stay` control follow behaviour.
 - `/buddy status` reports its state and health.
-- `/buddy ask <message>` sends a Russian-language message to the configured AI provider.
+- Address the companion naturally in public chat: `Нексус, привет`, `Нексус, иди за мной`, `Нексус, стой здесь`, `Нексус, добудь дерево`.
+- The first addressed chat message automatically spawns the companion; no summon command is required.
+- The first autonomous task chops nearby logs, collects the drops into its internal bag, returns to you, and transfers the wood into your inventory.
+- `/buddy ask <message>` remains available as a fallback for AI text chat.
 - The AI request runs asynchronously, so it does not block the server tick.
 - No API key is bundled. On first run, the mod creates `config/nexusbuddy.properties`.
 
-**Important:** this is the first playable foundation, not yet the finished autonomous worker. The current AI can chat and help plan tasks, but it does not yet mine blocks, craft items, fight mobs, or operate Create/TFMG machines. Those capabilities require separate action systems and mod-specific integration. The mod must pass its first CI build and an in-game test before being treated as a release.
+**Important:** this is the first playable foundation, not yet the finished autonomous worker. The current autonomous action set is deliberately small: follow/stay and nearby wood gathering. General conversation uses the configured API. It does not yet mine stone/ores, craft items, fight mobs, or operate Create/TFMG machines. Those capabilities require separate action systems and mod-specific integration. The mod must pass its first CI build and an in-game test before being treated as a release.
 
 ## Build
 
@@ -33,7 +36,7 @@ GitHub Actions also builds the project on every push and uploads the jar as an a
 1. Build the jar or download the successful GitHub Actions artifact.
 2. Put the jar in the `mods` folder of the Minecraft 1.21.1 NeoForge installation.
 3. Start a world with cheats enabled (or OP permissions on a server).
-4. Run `/buddy summon`.
+4. Enter a world and write `Нексус, привет` in chat. The companion appears automatically. You do not need to use commands for normal interaction.
 
 Commands:
 
