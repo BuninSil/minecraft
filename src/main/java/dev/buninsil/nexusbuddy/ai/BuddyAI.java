@@ -94,7 +94,8 @@ public final class BuddyAI {
         String endpoint = config.getProperty("endpoint", "").trim();
         String apiKey = config.getProperty("api_key", "").trim();
         String model = config.getProperty("model", "").trim();
-        if (endpoint.isEmpty() || apiKey.isEmpty() || model.isEmpty()) {\n            BuddyLog.warn("AI provider configuration is incomplete (endpoint/model/API key missing)");
+        if (endpoint.isEmpty() || apiKey.isEmpty() || model.isEmpty()) {
+            BuddyLog.warn("AI provider configuration is incomplete (endpoint/model/API key missing)");
             return "Я пока без подключённого мозга. Открой config/nexusbuddy.properties и укажи endpoint, model и api_key. "
                     + "Ключ хранится только у тебя локально.";
         }
@@ -124,13 +125,15 @@ public final class BuddyAI {
         try {
             HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
             BuddyLog.info("AI provider returned HTTP " + response.statusCode());
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {\n                BuddyLog.warn("AI provider HTTP error: " + response.statusCode() + "; response body omitted from log");
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                BuddyLog.warn("AI provider HTTP error: " + response.statusCode() + "; response body omitted from log");
                 return "API вернул HTTP " + response.statusCode() + ". Проверь endpoint, модель и лимиты ключа.";
             }
             JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
             return json.getAsJsonArray("choices").get(0).getAsJsonObject()
                     .getAsJsonObject("message").get("content").getAsString();
-        } catch (InterruptedException e) {\n            BuddyLog.warn("AI provider request interrupted");
+        } catch (InterruptedException e) {
+            BuddyLog.warn("AI provider request interrupted");
             Thread.currentThread().interrupt();
             return "Запрос прерван.";
         } catch (Exception e) {
