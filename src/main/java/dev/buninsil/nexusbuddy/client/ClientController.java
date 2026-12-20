@@ -35,6 +35,8 @@ public final class ClientController {
     private static float forward;
     private static float strafe;
     private static boolean jumping;
+    private static int attackTicks;
+    private static int useTicks;
 
     private ClientController() {}
 
@@ -58,8 +60,16 @@ public final class ClientController {
             minecraft.options.keyJump.setDown(jumping);
             moveTicks--;
         } else {
-            releaseKeys(minecraft);
+            minecraft.options.keyUp.setDown(false);
+            minecraft.options.keyDown.setDown(false);
+            minecraft.options.keyLeft.setDown(false);
+            minecraft.options.keyRight.setDown(false);
+            minecraft.options.keyJump.setDown(false);
         }
+        minecraft.options.keyAttack.setDown(attackTicks > 0);
+        minecraft.options.keyUse.setDown(useTicks > 0);
+        if (attackTicks > 0) attackTicks--;
+        if (useTicks > 0) useTicks--;
     }
 
     private static void releaseKeys(Minecraft minecraft) {
@@ -72,6 +82,10 @@ public final class ClientController {
         forward = 0;
         strafe = 0;
         jumping = false;
+        attackTicks = 0;
+        useTicks = 0;
+        minecraft.options.keyAttack.setDown(false);
+        minecraft.options.keyUse.setDown(false);
     }
 
     private static synchronized void startServer() {
@@ -93,15 +107,36 @@ public final class ClientController {
                 try { json = JsonParser.parseString(body).getAsJsonObject(); }
                 catch (RuntimeException badJson) { respond(exchange, 400, "{\"error\":\"invalid json\"}"); return; }
                 String type = json.has("type") ? json.get("type").getAsString() : "";
-                if (!"move".equals(type) && !"stop".equals(type)) { respond(exchange, 400, "{\"error\":\"supported actions: move, stop\"}"); return; }
+                if (!java.util.Set.of("move", "stop", "look", "attack", "use", "hotbar").contains(type)) {
+                    respond(exchange, 400, "{\"error\":\"supported actions: move, stop, look, attack, use, hotbar\"}"); return;
+                }
                 MAIN_THREAD.add(() -> {
+                    Minecraft mc = Minecraft.getInstance();
+                    LocalPlayer player = mc.player;
                     if ("stop".equals(type)) {
-                        releaseKeys(Minecraft.getInstance());
-                    } else {
-                        forward = clamp(json.has("forward") ? json.get("forward").getAsFloat() : 0f);
-                        strafe = clamp(json.has("strafe") ? json.get("strafe").getAsFloat() : 0f);
-                        jumping = json.has("jump") && json.get("jump").getAsBoolean();
-                        moveTicks = Math.max(1, Math.min(100, json.has("ticks") ? json.get("ticks").getAsInt() : 20));
+                        releaseKeys(mc);
+                    } else if (player != null) {
+                        switch (type) {
+                            case "move" -> {
+                                forward = clamp(json.has("forward") ? json.get("forward").getAsFloat() : 0f);
+                                strafe = clamp(json.has("strafe") ? json.get("strafe").getAsFloat() : 0f);
+                                jumping = json.has("jump") && json.get("jump").getAsBoolean();
+                                moveTicks = Math.max(1, Math.min(100, json.has("ticks") ? json.get("ticks").getAsInt() : 10));
+                            }
+                            case "look" -> {
+                                float yaw = json.has("yaw") ? json.get("yaw").getAsFloat() : player.getYRot();
+                                float pitch = json.has("pitch") ? json.get("pitch").getAsFloat() : player.getXRot();
+                                player.setYRot(yaw);
+                                player.setXRot(Math.max(-90f, Math.min(90f, pitch)));
+                                player.setYHeadRot(yaw);
+                            }
+                            case "attack" -> attackTicks = Math.max(1, Math.min(40, json.has("ticks") ? json.get("ticks").getAsInt() : 1));
+                            case "use" -> useTicks = Math.max(1, Math.min(40, json.has("ticks") ? json.get("ticks").getAsInt() : 1));
+                            case "hotbar" -> {
+                                int slot = json.has("slot") ? json.get("slot").getAsInt() : 0;
+                                if (slot >= 0 && slot <= 8) player.getInventory().selected = slot;
+                            }
+                        }
                     }
                 });
                 respond(exchange, 202, "{\"accepted\":true}");
@@ -137,6 +172,10 @@ public final class ClientController {
                 state.addProperty("health", player.getHealth());
                 state.addProperty("food", player.getFoodData().getFoodLevel());
                 state.addProperty("onGround", player.onGround());
+                state.addProperty("yaw", player.getYRot());
+                state.addProperty("pitch", player.getXRot());
+                state.addProperty("selectedSlot", player.getInventory().selected);
+                state.addProperty("dimension", mc.level.dimension().location().toString());
                 state.addProperty("name", player.getGameProfile().getName());
                 JsonObject inventory = new JsonObject();
                 for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
