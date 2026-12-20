@@ -4,6 +4,7 @@ import java.util.EnumSet;
 import java.util.UUID;
 
 import net.minecraft.core.BlockPos;
+import dev.buninsil.nexusbuddy.BuddyLog;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
@@ -66,6 +67,7 @@ public class BuddyEntity extends PathfinderMob {
     public String getTask() { return task; }
 
     public void startWoodTask() {
+        BuddyLog.info("Wood task accepted by buddy " + getUUID() + " at " + blockPosition());
         this.task = "gather_logs";
         this.following = false;
         this.targetBlock = null;
@@ -93,6 +95,7 @@ public class BuddyEntity extends PathfinderMob {
         if (bag.isEmpty() && targetBlock == null) {
             targetBlock = findNearestLog(serverLevel, owner);
             if (targetBlock == null) {
+                BuddyLog.warn("No log blocks found near buddy " + getUUID() + " at " + blockPosition());
                 finishWoodTask(owner);
                 return;
             }
@@ -108,6 +111,7 @@ public class BuddyEntity extends PathfinderMob {
 
         BlockState state = serverLevel.getBlockState(targetBlock);
         if (!state.is(BlockTags.LOGS)) {
+            BuddyLog.warn("Selected log target is no longer a log: " + targetBlock);
             targetBlock = null;
             getNavigation().stop();
             return;
@@ -116,6 +120,7 @@ public class BuddyEntity extends PathfinderMob {
         // Navigate to a clear block beside the trunk, never into the log itself.
         BlockPos approach = findApproachPosition(serverLevel, targetBlock);
         if (approach == null) {
+            BuddyLog.warn("No reachable approach position for log " + targetBlock + " from " + blockPosition());
             getNavigation().stop();
             actionCooldown = 20;
             targetBlock = null;
@@ -126,7 +131,14 @@ public class BuddyEntity extends PathfinderMob {
                 approach.getX() + 0.5D, approach.getY(), approach.getZ() + 0.5D);
         if (distanceToApproach > 3.2D) {
             var path = getNavigation().createPath(approach, 0);
-            if (path != null) getNavigation().moveTo(path, 1.0D);
+            if (path != null && path.canReach()) {
+                boolean started = getNavigation().moveTo(path, 1.0D);
+                BuddyLog.info("Path to log approach " + approach + " for target " + targetBlock
+                        + " | pathNodes=" + path.getNodeCount() + " | started=" + started);
+            } else {
+                BuddyLog.warn("Pathfinder returned no reachable path to " + approach + " for log " + targetBlock);
+                targetBlock = null;
+            }
             actionCooldown = 10;
             return;
         }
@@ -134,7 +146,10 @@ public class BuddyEntity extends PathfinderMob {
         getNavigation().stop();
         getLookControl().setLookAt(targetBlock.getX() + 0.5D, targetBlock.getY() + 0.5D,
                 targetBlock.getZ() + 0.5D);
-        boolean broken = serverLevel.destroyBlock(targetBlock, true, this);
+        BlockPos brokenTarget = targetBlock;
+        boolean broken = serverLevel.destroyBlock(brokenTarget, true, this);
+        BuddyLog.info("Attempted to break log " + brokenTarget + " | success=" + broken
+                + " | blockAfter=" + serverLevel.getBlockState(brokenTarget));
         actionCooldown = broken ? 12 : 20;
         targetBlock = null;
     }
@@ -175,6 +190,7 @@ public class BuddyEntity extends PathfinderMob {
         if (!(level() instanceof ServerLevel serverLevel)) return;
         for (ItemEntity itemEntity : serverLevel.getEntitiesOfClass(ItemEntity.class, getBoundingBox().inflate(3.0D))) {
             ItemStack stack = itemEntity.getItem();
+            BuddyLog.info("Collected drop near buddy: " + stack);
             ItemStack remainder = bag.addItem(stack.copy());
             if (remainder.isEmpty()) itemEntity.discard();
             else itemEntity.setItem(remainder);
@@ -198,6 +214,8 @@ public class BuddyEntity extends PathfinderMob {
         }
         task = "idle";
         following = true;
+        BuddyLog.info("Wood task finished for owner " + owner.getGameProfile().getName()
+                + " | deliveredItems=" + delivered + " | buddy=" + getUUID());
         owner.sendSystemMessage(Component.literal("§b[Нексус] §fПринёс древесину. Передал в твой инвентарь: " + delivered + " предметов."));
     }
 
