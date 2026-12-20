@@ -181,6 +181,15 @@ public final class ClientAgent {
     private static Properties loadConfig() throws IOException {
         Path path = FMLPaths.CONFIGDIR.get().resolve("nexusbuddy.properties");
         Properties properties = new Properties();
+        if (Files.notExists(path)) {
+            Files.createDirectories(path.getParent());
+            properties.setProperty("endpoint", "https://openrouter.ai/api/v1/chat/completions");
+            properties.setProperty("model", "openrouter/free");
+            properties.setProperty("api_key", "");
+            try (var writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
+                properties.store(writer, "Nexus Buddy AI provider settings. Keep your API key private.");
+            }
+        }
         try (var reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) { properties.load(reader); }
         return properties;
     }
