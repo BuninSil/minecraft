@@ -10,6 +10,7 @@ import dev.buninsil.nexusbuddy.NexusBuddy;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.inventory.ClickType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -42,6 +43,8 @@ public final class ClientController {
     private static boolean jumping;
     private static int attackTicks;
     private static int useTicks;
+    private static boolean sprinting;
+    private static boolean sneaking;
 
     private ClientController() {}
 
@@ -63,6 +66,8 @@ public final class ClientController {
             minecraft.options.keyRight.setDown(strafe > 0);
             minecraft.options.keyLeft.setDown(strafe < 0);
             minecraft.options.keyJump.setDown(jumping);
+            minecraft.options.keySprint.setDown(sprinting);
+            minecraft.options.keyShift.setDown(sneaking);
             moveTicks--;
         } else {
             minecraft.options.keyUp.setDown(false);
@@ -70,6 +75,8 @@ public final class ClientController {
             minecraft.options.keyLeft.setDown(false);
             minecraft.options.keyRight.setDown(false);
             minecraft.options.keyJump.setDown(false);
+            minecraft.options.keySprint.setDown(false);
+            minecraft.options.keyShift.setDown(false);
         }
         minecraft.options.keyAttack.setDown(attackTicks > 0);
         minecraft.options.keyUse.setDown(useTicks > 0);
@@ -83,10 +90,14 @@ public final class ClientController {
         minecraft.options.keyLeft.setDown(false);
         minecraft.options.keyRight.setDown(false);
         minecraft.options.keyJump.setDown(false);
+        minecraft.options.keySprint.setDown(false);
+        minecraft.options.keyShift.setDown(false);
         moveTicks = 0;
         forward = 0;
         strafe = 0;
         jumping = false;
+        sprinting = false;
+        sneaking = false;
         attackTicks = 0;
         useTicks = 0;
         minecraft.options.keyAttack.setDown(false);
@@ -112,8 +123,8 @@ public final class ClientController {
                 try { json = JsonParser.parseString(body).getAsJsonObject(); }
                 catch (RuntimeException badJson) { respond(exchange, 400, "{\"error\":\"invalid json\"}"); return; }
                 String type = json.has("type") ? json.get("type").getAsString() : "";
-                if (!java.util.Set.of("move", "stop", "look", "attack", "use", "hotbar").contains(type)) {
-                    respond(exchange, 400, "{\"error\":\"supported actions: move, stop, look, attack, use, hotbar\"}"); return;
+                if (!java.util.Set.of("move", "stop", "look", "attack", "use", "hotbar", "inventory_click", "drop").contains(type)) {
+                    respond(exchange, 400, "{\"error\":\"supported actions: move, stop, look, attack, use, hotbar, inventory_click, drop\"}"); return;
                 }
                 MAIN_THREAD.add(() -> {
                     Minecraft mc = Minecraft.getInstance();
@@ -126,6 +137,8 @@ public final class ClientController {
                                 forward = clamp(json.has("forward") ? json.get("forward").getAsFloat() : 0f);
                                 strafe = clamp(json.has("strafe") ? json.get("strafe").getAsFloat() : 0f);
                                 jumping = json.has("jump") && json.get("jump").getAsBoolean();
+                                sprinting = json.has("sprint") && json.get("sprint").getAsBoolean();
+                                sneaking = json.has("sneak") && json.get("sneak").getAsBoolean();
                                 moveTicks = Math.max(1, Math.min(100, json.has("ticks") ? json.get("ticks").getAsInt() : 10));
                             }
                             case "look" -> {
@@ -140,6 +153,29 @@ public final class ClientController {
                             case "hotbar" -> {
                                 int slot = json.has("slot") ? json.get("slot").getAsInt() : 0;
                                 if (slot >= 0 && slot <= 8) player.getInventory().selected = slot;
+                            }
+                            case "inventory_click" -> {
+                                int slot = json.has("slot") ? json.get("slot").getAsInt() : -1;
+                                int button = json.has("button") ? json.get("button").getAsInt() : 0;
+                                String click = json.has("click") ? json.get("click").getAsString() : "pickup";
+                                ClickType clickType = switch (click.toLowerCase(java.util.Locale.ROOT)) {
+                                    case "quick_move" -> ClickType.QUICK_MOVE;
+                                    case "swap" -> ClickType.SWAP;
+                                    case "throw" -> ClickType.THROW;
+                                    case "clone" -> ClickType.CLONE;
+                                    case "pickup_all" -> ClickType.PICKUP_ALL;
+                                    default -> ClickType.PICKUP;
+                                };
+                                if (slot >= -1 && slot < player.containerMenu.slots.size() && button >= 0 && button <= 1) {
+                                    mc.gameMode.handleInventoryMouseClick(player.containerMenu.containerId, slot, button, clickType, player);
+                                }
+                            }
+                            case "drop" -> {
+                                boolean all = json.has("all") && json.get("all").getAsBoolean();
+                                mc.gameMode.handleInventoryButtonClick(player.containerMenu.containerId, all ? 1 : 0);
+                                if (player.containerMenu == player.inventoryMenu) {
+                                    mc.gameMode.handleInventoryMouseClick(player.inventoryMenu.containerId, player.getInventory().selected + 36, all ? 1 : 0, ClickType.THROW, player);
+                                }
                             }
                         }
                     }
@@ -199,6 +235,21 @@ public final class ClientController {
                     if (!stack.isEmpty()) inventory.addProperty(Integer.toString(i), stack.getCount() + "x " + stack.getHoverName().getString());
                 }
                 state.add("inventory", inventory);
+                state.addProperty("containerId", player.containerMenu.containerId);
+                state.addProperty("containerTitle", player.containerMenu.getTitle().getString());
+                JsonArray menuSlots = new JsonArray();
+                for (int i = 0; i < player.containerMenu.slots.size(); i++) {
+                    ItemStack stack = player.containerMenu.getSlot(i).getItem();
+                    JsonObject slot = new JsonObject();
+                    slot.addProperty("slot", i);
+                    if (!stack.isEmpty()) {
+                        slot.addProperty("item", net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+                        slot.addProperty("name", stack.getHoverName().getString());
+                        slot.addProperty("count", stack.getCount());
+                    }
+                    menuSlots.add(slot);
+                }
+                state.add("menuSlots", menuSlots);
 
                 // Compact local world observation for an external planner.
                 JsonArray nearbyBlocks = new JsonArray();
