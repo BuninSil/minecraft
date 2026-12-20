@@ -64,6 +64,16 @@ On startup the mod creates a `mods/nexusbuddy/` folder in the game/server workin
 
 Logs include chat triggers, companion spawn, task start/finish, target block coordinates, navigation path results, block-breaking results, collected drops, and AI provider HTTP/errors. API keys and authorization headers are never written to logs. On a dedicated server, collect the files from the server's own `mods/nexusbuddy/` directory, not the client folder.
 
+## Client agent (early experimental build)
+
+When the mod is loaded in a Minecraft client and the player has entered a world, it starts a local-only controller on `127.0.0.1:18765`. Open `http://127.0.0.1:18765/ui` in a browser on the same PC to send a task and monitor the player.
+
+The agent reads the live player state, nearby blocks/entities and inventory, asks the configured OpenAI-compatible model for one bounded action at a time, then checks the world again. Supported low-level actions include movement, looking, mining/attacking, using items/blocks, hotbar selection and container-slot clicks.
+
+This is an experimental action loop, not yet a complete general-purpose Minecraft player. It does not yet provide robust pathfinding, reliable obstacle avoidance, crafting recipes, Create/TFMG machine workflows, or automatic second-client installation/launch. Keep it in a test world and do not trust it with valuable items.
+
+The local bridge is bound to loopback only and requires a generated pairing token for control requests. Do not expose port 18765 to your LAN or the public internet.
+
 ## Optional AI setup
 
 On first launch, the mod creates:
