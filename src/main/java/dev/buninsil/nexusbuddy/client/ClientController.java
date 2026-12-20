@@ -115,6 +115,27 @@ public final class ClientController {
                 // State is returned on the next client tick through a bounded synchronous handoff.
                 waitForState(exchange);
             });
+            instance.createContext("/task", exchange -> {
+                if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) { respond(exchange, 405, "{\"error\":\"POST required\"}"); return; }
+                if (!authorized(exchange)) { respond(exchange, 401, "{\"error\":\"unauthorized\"}"); return; }
+                String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                try {
+                    JsonObject json = JsonParser.parseString(body).getAsJsonObject();
+                    String task = json.has("task") ? json.get("task").getAsString() : "";
+                    if (task.isBlank()) { respond(exchange, 400, "{\"error\":\"task is required\"}"); return; }
+                    boolean started = ClientAgent.start(task);
+                    respond(exchange, started ? 202 : 409, started
+                            ? "{\"accepted\":true,\"agent\":\"running\"}"
+                            : "{\"accepted\":false,\"error\":\"agent is already running or task is empty\"}");
+                } catch (RuntimeException badJson) {
+                    respond(exchange, 400, "{\"error\":\"invalid json\"}");
+                }
+            });
+            instance.createContext("/agent/stop", exchange -> {
+                if (!authorized(exchange)) { respond(exchange, 401, "{\"error\":\"unauthorized\"}"); return; }
+                ClientAgent.stop();
+                respond(exchange, 200, "{\"stopped\":true}");
+            });
             instance.createContext("/action", exchange -> {
                 if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) { respond(exchange, 405, "{\"error\":\"POST required\"}"); return; }
                 if (!authorized(exchange)) { respond(exchange, 401, "{\"error\":\"unauthorized\"}"); return; }
