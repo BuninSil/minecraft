@@ -13,6 +13,8 @@ public final class NexusBuddy {
     public static final String MOD_ID = "nexusbuddy";
 
     public NexusBuddy(IEventBus modBus) {
+        BuddyLog.startSession("0.1.0");
+        BuddyLog.info("Mod constructor initialized");
         ModEntities.ENTITY_TYPES.register(modBus);
         modBus.addListener(this::registerAttributes);
         NeoForge.EVENT_BUS.addListener(BuddyCommands::registerCommands);
@@ -20,5 +22,6 @@ public final class NexusBuddy {
 
     private void registerAttributes(EntityAttributeCreationEvent event) {
         event.put(ModEntities.BUDDY.get(), BuddyEntity.createAttributes().build());
+        BuddyLog.info("Buddy entity attributes registered");
     }
 }
