@@ -173,7 +173,6 @@ public class BuddyEntity extends PathfinderMob {
         if (ownerId != null) tag.putUUID("Owner", ownerId);
         tag.putBoolean("Following", following);
         tag.putString("BuddyTask", task);
-        tag.put("Bag", bag.createTag(level().registryAccess()));
     }
 
     @Override
@@ -182,7 +181,6 @@ public class BuddyEntity extends PathfinderMob {
         ownerId = tag.hasUUID("Owner") ? tag.getUUID("Owner") : null;
         following = !tag.contains("Following") || tag.getBoolean("Following");
         task = tag.getString("BuddyTask");
-        if (tag.contains("Bag")) bag.fromTag(tag.getList("Bag", 10), level().registryAccess());
     }
 
     private static final class FollowOwnerGoal extends Goal {
