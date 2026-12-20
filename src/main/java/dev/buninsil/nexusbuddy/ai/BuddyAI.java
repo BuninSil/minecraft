@@ -82,6 +82,7 @@ public final class BuddyAI {
                 .thenAccept(answer -> player.getServer().execute(() ->
                         player.sendSystemMessage(Component.literal("§b[Нексус] §f" + answer))))
                 .exceptionally(error -> {
+                    BuddyLog.error("Asynchronous AI request failed", error);
                     player.getServer().execute(() -> player.sendSystemMessage(Component.literal(
                             "§c[Нексус] Не удалось связаться с ИИ: " + safe(error.getMessage()))));
                     return null;
@@ -133,6 +134,7 @@ public final class BuddyAI {
             Thread.currentThread().interrupt();
             return "Запрос прерван.";
         } catch (Exception e) {
+            BuddyLog.error("AI provider request failed", e);
             return "Ошибка API: " + safe(e.getMessage());
         }
     }
@@ -154,7 +156,8 @@ public final class BuddyAI {
             try (var reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
                 properties.load(reader);
             }
-        } catch (IOException ignored) {
+        } catch (IOException error) {
+            BuddyLog.error("Could not read or create AI configuration at " + path, error);
             // The caller gets the local setup hint instead of crashing the server.
         }
         return properties;
