@@ -18,6 +18,7 @@ import com.google.gson.JsonParser;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerLevel;
+import dev.buninsil.nexusbuddy.BuddyLog;
 import dev.buninsil.nexusbuddy.entity.BuddyEntity;
 import dev.buninsil.nexusbuddy.entity.ModEntities;
 import net.neoforged.fml.loading.FMLPaths;
@@ -29,6 +30,7 @@ public final class BuddyAI {
     private BuddyAI() {}
 
     public static void handleChat(ServerPlayer player, String message) {
+        BuddyLog.info("Handling request from " + player.getGameProfile().getName() + ": " + message);
         ServerLevel level = player.serverLevel();
         BuddyEntity buddy = level.getEntitiesOfClass(BuddyEntity.class, player.getBoundingBox().inflate(96.0D),
                 b -> player.getUUID().equals(b.getOwnerId())).stream().findFirst().orElse(null);
@@ -41,6 +43,7 @@ public final class BuddyAI {
             buddy.moveTo(player.getX() + 1.0D, player.getY(), player.getZ() + 1.0D, player.getYRot(), 0.0F);
             buddy.setOwner(player);
             level.addFreshEntity(buddy);
+            BuddyLog.info("Spawned buddy for " + player.getGameProfile().getName() + " at " + buddy.blockPosition());
             player.sendSystemMessage(Component.literal("§b[Нексус] §fЯ здесь. Можешь просто написать «Нексус, ...»."));
         }
 
@@ -49,6 +52,7 @@ public final class BuddyAI {
                 || lower.contains("найди") || lower.contains("наруби"))
                 && (lower.contains("дерев") || lower.contains("бревн") || lower.contains("древесин") || lower.contains("ствол"))) {
             buddy.startWoodTask();
+            BuddyLog.info("Wood gathering task started for " + player.getGameProfile().getName());
             player.sendSystemMessage(Component.literal("§b[Нексус] §fПонял. Ищу деревья поблизости, нарублю и принесу тебе."));
             return;
         }
@@ -72,6 +76,7 @@ public final class BuddyAI {
     }
 
     public static void ask(ServerPlayer player, String message) {
+        BuddyLog.info("Sending AI request; endpoint/model configured values will be checked (API key is never logged)");
         player.sendSystemMessage(Component.literal("§b[Нексус]§7 Думаю..."));
         CompletableFuture.supplyAsync(() -> callProvider(message))
                 .thenAccept(answer -> player.getServer().execute(() ->
@@ -88,7 +93,7 @@ public final class BuddyAI {
         String endpoint = config.getProperty("endpoint", "").trim();
         String apiKey = config.getProperty("api_key", "").trim();
         String model = config.getProperty("model", "").trim();
-        if (endpoint.isEmpty() || apiKey.isEmpty() || model.isEmpty()) {
+        if (endpoint.isEmpty() || apiKey.isEmpty() || model.isEmpty()) {\n            BuddyLog.warn("AI provider configuration is incomplete (endpoint/model/API key missing)");
             return "Я пока без подключённого мозга. Открой config/nexusbuddy.properties и укажи endpoint, model и api_key. "
                     + "Ключ хранится только у тебя локально.";
         }
@@ -117,13 +122,14 @@ public final class BuddyAI {
                 .build();
         try {
             HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            BuddyLog.info("AI provider returned HTTP " + response.statusCode());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {\n                BuddyLog.warn("AI provider HTTP error: " + response.statusCode() + "; response body omitted from log");
                 return "API вернул HTTP " + response.statusCode() + ". Проверь endpoint, модель и лимиты ключа.";
             }
             JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
             return json.getAsJsonArray("choices").get(0).getAsJsonObject()
                     .getAsJsonObject("message").get("content").getAsString();
-        } catch (InterruptedException e) {
+        } catch (InterruptedException e) {\n            BuddyLog.warn("AI provider request interrupted");
             Thread.currentThread().interrupt();
             return "Запрос прерван.";
         } catch (Exception e) {
