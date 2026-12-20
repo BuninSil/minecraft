@@ -1,0 +1,221 @@
+package dev.buninsil.nexusbuddy.client;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import dev.buninsil.nexusbuddy.BuddyLog;
+import dev.buninsil.nexusbuddy.NexusBuddy;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.util.Properties;
+import java.util.concurrent.ConcurrentLinkedQueue;
+
+@EventBusSubscriber(modid = NexusBuddy.MOD_ID, value = Dist.CLIENT)
+public final class ClientController {
+    private static final int PORT = 18765;
+    private static final ConcurrentLinkedQueue<Runnable> MAIN_THREAD = new ConcurrentLinkedQueue<>();
+    private static volatile HttpServer server;
+    private static volatile String pairingToken;
+    private static int moveTicks;
+    private static float forward;
+    private static float strafe;
+    private static boolean jumping;
+
+    private ClientController() {}
+
+    @SubscribeEvent
+    public static void onClientTick(ClientTickEvent.Post event) {
+        Minecraft minecraft = Minecraft.getInstance();
+        Runnable task;
+        while ((task = MAIN_THREAD.poll()) != null) {
+            try { task.run(); } catch (Throwable error) { BuddyLog.error("Client bridge action failed", error); }
+        }
+        if (minecraft.player == null || minecraft.level == null) {
+            releaseKeys(minecraft);
+            return;
+        }
+        if (moveTicks > 0) {
+            minecraft.options.keyUp.setDown(forward > 0);
+            minecraft.options.keyDown.setDown(forward < 0);
+            minecraft.options.keyRight.setDown(strafe > 0);
+            minecraft.options.keyLeft.setDown(strafe < 0);
+            minecraft.options.keyJump.setDown(jumping);
+            moveTicks--;
+        } else {
+            releaseKeys(minecraft);
+        }
+    }
+
+    private static void releaseKeys(Minecraft minecraft) {
+        minecraft.options.keyUp.setDown(false);
+        minecraft.options.keyDown.setDown(false);
+        minecraft.options.keyLeft.setDown(false);
+        minecraft.options.keyRight.setDown(false);
+        minecraft.options.keyJump.setDown(false);
+        moveTicks = 0;
+        forward = 0;
+        strafe = 0;
+        jumping = false;
+    }
+
+    private static synchronized void startServer() {
+        if (server != null) return;
+        try {
+            pairingToken = loadOrCreateToken();
+            HttpServer instance = HttpServer.create(new InetSocketAddress("127.0.0.1", PORT), 0);
+            instance.createContext("/health", exchange -> respond(exchange, 200, "{\"ok\":true,\"service\":\"nexusbuddy-client\"}"));
+            instance.createContext("/state", exchange -> {
+                if (!authorized(exchange)) { respond(exchange, 401, "{\"error\":\"unauthorized\"}"); return; }
+                MAIN_THREAD.add(() -> {
+                    Minecraft mc = Minecraft.getInstance();
+                    LocalPlayer player = mc.player;
+                    if (player == null) return;
+                    JsonObject state = new JsonObject();
+                    state.addProperty("dimension", mc.level.dimension().location().toString());
+                    state.addProperty("x", player.getX());
+                    state.addProperty("y", player.getY());
+                    state.addProperty("z", player.getZ());
+                    state.addProperty("health", player.getHealth());
+                    state.addProperty("maxHealth", player.getMaxHealth());
+                    state.addProperty("food", player.getFoodData().getFoodLevel());
+                    state.addProperty("saturation", player.getFoodData().getSaturationLevel());
+                    state.addProperty("onGround", player.onGround());
+                    state.addProperty("name", player.getGameProfile().getName());
+                    JsonObject inventory = new JsonObject();
+                    for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+                        ItemStack stack = player.getInventory().getItem(i);
+                        if (!stack.isEmpty()) inventory.addProperty(Integer.toString(i), stack.getCount() + "x " + stack.getItem().toString());
+                    }
+                    state.add("inventory", inventory);
+                    respond(exchange, 200, state.toString());
+                });
+                // State is returned on the next client tick through a bounded synchronous handoff.
+                waitForState(exchange);
+            });
+            instance.createContext("/action", exchange -> {
+                if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) { respond(exchange, 405, "{\"error\":\"POST required\"}"); return; }
+                if (!authorized(exchange)) { respond(exchange, 401, "{\"error\":\"unauthorized\"}"); return; }
+                String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                JsonObject json;
+                try { json = JsonParser.parseString(body).getAsJsonObject(); }
+                catch (RuntimeException badJson) { respond(exchange, 400, "{\"error\":\"invalid json\"}"); return; }
+                String type = json.has("type") ? json.get("type").getAsString() : "";
+                if (!"move".equals(type) && !"stop".equals(type)) { respond(exchange, 400, "{\"error\":\"supported actions: move, stop\"}"); return; }
+                MAIN_THREAD.add(() -> {
+                    if ("stop".equals(type)) {
+                        releaseKeys(Minecraft.getInstance());
+                    } else {
+                        forward = clamp(json.has("forward") ? json.get("forward").getAsFloat() : 0f);
+                        strafe = clamp(json.has("strafe") ? json.get("strafe").getAsFloat() : 0f);
+                        jumping = json.has("jump") && json.get("jump").getAsBoolean();
+                        moveTicks = Math.max(1, Math.min(100, json.has("ticks") ? json.get("ticks").getAsInt() : 20));
+                    }
+                });
+                respond(exchange, 202, "{\"accepted\":true}");
+            });
+            instance.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(2, runnable -> {
+                Thread thread = new Thread(runnable, "NexusBuddy-LocalBridge");
+                thread.setDaemon(true);
+                return thread;
+            }));
+            instance.start();
+            server = instance;
+            BuddyLog.info("Nexus Buddy client bridge listening on 127.0.0.1:" + PORT);
+        } catch (IOException error) {
+            BuddyLog.error("Could not start Nexus Buddy client bridge", error);
+        }
+    }
+
+    private static void waitForState(HttpExchange exchange) {
+        // Client tick owns all Minecraft state access. The handler waits only briefly for its snapshot.
+        final String[] result = new String[1];
+        final Object lock = new Object();
+        MAIN_THREAD.add(() -> {
+            Minecraft mc = Minecraft.getInstance();
+            LocalPlayer player = mc.player;
+            if (player == null || mc.level == null) {
+                result[0] = "{\"error\":\"not in a world\"}";
+            } else {
+                JsonObject state = new JsonObject();
+                state.addProperty("dimension", mc.level.dimension().location().toString());
+                state.addProperty("x", player.getX());
+                state.addProperty("y", player.getY());
+                state.addProperty("z", player.getZ());
+                state.addProperty("health", player.getHealth());
+                state.addProperty("food", player.getFoodData().getFoodLevel());
+                state.addProperty("onGround", player.onGround());
+                state.addProperty("name", player.getGameProfile().getName());
+                JsonObject inventory = new JsonObject();
+                for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+                    ItemStack stack = player.getInventory().getItem(i);
+                    if (!stack.isEmpty()) inventory.addProperty(Integer.toString(i), stack.getCount() + "x " + stack.getHoverName().getString());
+                }
+                state.add("inventory", inventory);
+                result[0] = state.toString();
+            }
+            synchronized (lock) { lock.notifyAll(); }
+        });
+        try {
+            synchronized (lock) { if (result[0] == null) lock.wait(1500); }
+            respond(exchange, result[0] == null ? 503 : 200,
+                    result[0] == null ? "{\"error\":\"client tick unavailable\"}" : result[0]);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            respond(exchange, 503, "{\"error\":\"interrupted\"}");
+        }
+    }
+
+    private static boolean authorized(HttpExchange exchange) {
+        String header = exchange.getRequestHeaders().getFirst("Authorization");
+        return header != null && header.equals("Bearer " + pairingToken);
+    }
+
+    private static String loadOrCreateToken() throws IOException {
+        Path file = FMLPaths.CONFIGDIR.get().resolve("nexusbuddy-client.properties");
+        Properties properties = new Properties();
+        if (Files.exists(file)) {
+            try (var reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) { properties.load(reader); }
+        }
+        String token = properties.getProperty("pairing_token", "").trim();
+        if (token.isEmpty()) {
+            byte[] bytes = new byte[32];
+            new SecureRandom().nextBytes(bytes);
+            token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+            properties.setProperty("pairing_token", token);
+            Files.createDirectories(file.getParent());
+            try (var writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+                properties.store(writer, "Local Nexus Buddy client bridge secret. Do not share.");
+            }
+        }
+        return token;
+    }
+
+    private static float clamp(float value) { return Math.max(-1f, Math.min(1f, value)); }
+
+    private static void respond(HttpExchange exchange, int status, String body) {
+        try {
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+            exchange.getResponseHeaders().set("Cache-Control", "no-store");
+            exchange.sendResponseHeaders(status, bytes.length);
+            try (var output = exchange.getResponseBody()) { output.write(bytes); }
+        } catch (IOException ignored) {
+            BuddyLog.warn("Local bridge response could not be sent");
+        }
+    }
+}
