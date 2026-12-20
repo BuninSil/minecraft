@@ -4,7 +4,15 @@ A Minecraft companion mod for **Minecraft 1.21.1 + NeoForge 21.1.x**.
 
 The project is intentionally designed to run locally with your Minecraft world. It does not require a rented VPS or a paid ChatGPT subscription. The optional language model connection is an OpenAI-compatible HTTPS endpoint; your API key stays in a local config file and is never committed to this repository.
 
-## Current prototype (0.1.0)
+## Project direction (December 2026)
+
+The original `BuddyEntity` mob prototype is **not** the intended final architecture. It is retained temporarily for reference, but it does not satisfy the requirement for a second player with normal Minecraft mechanics. Do not treat its wood-gathering behaviour as the target implementation.
+
+The target is a **separate real Minecraft client** running the same Minecraft 1.21.1 + NeoForge modpack and joining the server as its own player session. A client-side Nexus controller will expose player state and execute actions from a local controller; an AI planner will turn natural-language tasks into bounded game actions. This preserves the server's normal player mechanics and allows modded client interfaces to exist. A server-side mob or `FakePlayer` is not an equivalent substitute.
+
+See [`docs/REAL_PLAYER_ARCHITECTURE.md`](docs/REAL_PLAYER_ARCHITECTURE.md) for the implementation plan and known constraints.
+
+## Legacy prototype (0.1.0)
 
 - Adds a persistent humanoid companion entity with a player-like default skin.
 - `/buddy summon` spawns your companion.
