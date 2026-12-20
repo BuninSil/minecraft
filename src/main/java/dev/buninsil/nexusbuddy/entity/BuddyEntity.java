@@ -90,7 +90,7 @@ public class BuddyEntity extends PathfinderMob {
         if (owner == null || !owner.isAlive()) return;
 
         if (bag.isEmpty() && targetBlock == null) {
-            targetBlock = findNearestLog(serverLevel);
+            targetBlock = findNearestLog(serverLevel, owner);
             if (targetBlock == null) {
                 finishWoodTask(owner);
                 return;
@@ -124,12 +124,13 @@ public class BuddyEntity extends PathfinderMob {
         targetBlock = null;
     }
 
-    private BlockPos findNearestLog(ServerLevel level) {
+    private BlockPos findNearestLog(ServerLevel level, ServerPlayer owner) {
         BlockPos origin = blockPosition();
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
         for (BlockPos pos : BlockPos.betweenClosed(origin.offset(-8, -4, -8), origin.offset(8, 6, 8))) {
             if (!level.getBlockState(pos).is(BlockTags.LOGS)) continue;
+            if (pos.distToCenterSqr(owner.position()) < 16.0D) continue;
             double d = pos.distToCenterSqr(position());
             if (d < bestDistance) { bestDistance = d; best = pos.immutable(); }
         }
