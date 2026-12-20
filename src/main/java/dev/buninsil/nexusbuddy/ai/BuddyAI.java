@@ -92,7 +92,7 @@ public final class BuddyAI {
             if (Files.notExists(path)) {
                 Files.createDirectories(path.getParent());
                 properties.setProperty("endpoint", "https://openrouter.ai/api/v1/chat/completions");
-                properties.setProperty("model", "");
+                properties.setProperty("model", "openrouter/free");
                 properties.setProperty("api_key", "");
                 properties.setProperty("# hint", "Use an OpenAI-compatible provider. Never share your API key.");
                 try (var writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
