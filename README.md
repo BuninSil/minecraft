@@ -1,0 +1,77 @@
+# Nexus Buddy
+
+A Minecraft companion mod for **Minecraft 1.21.1 + NeoForge 21.1.x**.
+
+The project is intentionally designed to run locally with your Minecraft world. It does not require a rented VPS or a paid ChatGPT subscription. The optional language model connection is an OpenAI-compatible HTTPS endpoint; your API key stays in a local config file and is never committed to this repository.
+
+## Current prototype (0.1.0)
+
+- Adds a persistent humanoid companion entity with a player-like default skin.
+- `/buddy summon` spawns your companion.
+- `/buddy follow` and `/buddy stay` control follow behaviour.
+- `/buddy status` reports its state and health.
+- `/buddy ask <message>` sends a Russian-language message to the configured AI provider.
+- The AI request runs asynchronously, so it does not block the server tick.
+- No API key is bundled. On first run, the mod creates `config/nexusbuddy.properties`.
+
+**Important:** this is the first playable foundation, not yet the finished autonomous worker. The current AI can chat and help plan tasks, but it does not yet mine blocks, craft items, fight mobs, or operate Create/TFMG machines. Those capabilities require separate action systems and mod-specific integration. The mod must pass its first CI build and an in-game test before being treated as a release.
+
+## Build
+
+Requirements: JDK 21 and Gradle 8.8+.
+
+```bash
+gradle build
+```
+
+The jar is written to `build/libs/nexusbuddy-0.1.0.jar`.
+
+GitHub Actions also builds the project on every push and uploads the jar as an artifact when the build succeeds.
+
+## Install
+
+1. Build the jar or download the successful GitHub Actions artifact.
+2. Put the jar in the `mods` folder of the Minecraft 1.21.1 NeoForge installation.
+3. Start a world with cheats enabled (or OP permissions on a server).
+4. Run `/buddy summon`.
+
+Commands:
+
+- `/buddy summon`
+- `/buddy follow`
+- `/buddy stay`
+- `/buddy status`
+- `/buddy ask <message>`
+
+## Optional AI setup
+
+On first launch, the mod creates:
+
+`config/nexusbuddy.properties`
+
+Example:
+
+```properties
+endpoint=https://openrouter.ai/api/v1/chat/completions
+model=
+api_key=
+```
+
+Choose an OpenAI-compatible provider and a model that is currently available on its free tier, then fill in all three values and restart the game/server. Free tiers have rate limits and can change without notice. OpenRouter is only the default endpoint example; no model or free quota is guaranteed.
+
+**Never put your API key in source code, screenshots, issue reports, or Git commits.** Keep the config file local. If you accidentally publish a key, revoke it immediately.
+
+## Roadmap
+
+1. Verify the 1.21.1 NeoForge build and client rendering.
+2. Add a task planner with explicit, permission-checked game actions.
+3. Add safe resource gathering, inventory access, return-to-owner, and chest deposit tasks.
+4. Add crafting through the live recipe manager rather than hard-coded recipes.
+5. Add optional integrations for Create and TFMG, discovered at runtime so the base mod still loads without them.
+6. Add persistent memory, conversational context, and a visible task log.
+
+## Compatibility
+
+Target: Minecraft 1.21.1, NeoForge 21.1.x, Java 21.
+
+Create/TFMG support is not implemented yet. Do not install this prototype into a valuable world without a backup.
