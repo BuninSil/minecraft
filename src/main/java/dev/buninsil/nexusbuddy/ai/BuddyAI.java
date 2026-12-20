@@ -224,19 +224,19 @@ public final class BuddyAI {
     private static void writeNetworkDiagnostic(URI uri, String model, IOException error, String diagnosis) {
         Path path = FMLPaths.CONFIGDIR.get().resolve("nexusbuddy-errors.log");
         StringBuilder report = new StringBuilder();
-        report.append("[").append(java.time.LocalDateTime.now()).append("] API connection failure\\n")
-                .append("Host: ").append(uri.getHost() == null ? "(unknown)" : uri.getHost()).append("\\n")
-                .append("Model: ").append(redactSecrets(model)).append("\\n")
-                .append("Diagnosis: ").append(redactSecrets(diagnosis)).append("\\n");
+        report.append("[").append(java.time.LocalDateTime.now()).append("] API connection failure\n")
+                .append("Host: ").append(uri.getHost() == null ? "(unknown)" : uri.getHost()).append("\n")
+                .append("Model: ").append(redactSecrets(model)).append("\n")
+                .append("Diagnosis: ").append(redactSecrets(diagnosis)).append("\n");
         Throwable current = error;
         int depth = 0;
         while (current != null && depth++ < 8) {
             report.append("Cause ").append(depth).append(": ")
                     .append(current.getClass().getName()).append(": ")
-                    .append(redactSecrets(current.getMessage())).append("\\n");
+                    .append(redactSecrets(current.getMessage())).append("\n");
             current = current.getCause();
         }
-        report.append("\\n");
+        report.append("\n");
         try {
             Files.createDirectories(path.getParent());
             Files.writeString(path, report.toString(), StandardCharsets.UTF_8,
