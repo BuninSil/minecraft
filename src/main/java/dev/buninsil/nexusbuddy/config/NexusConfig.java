@@ -61,7 +61,7 @@ public final class NexusConfig {
             Properties p = new Properties();
             p.setProperty("pairing_token", newToken());
             p.setProperty("bridge_port", Integer.toString(DEFAULT_BRIDGE_PORT));
-            p.setProperty("bridge_bind", "0.0.0.0");
+            p.setProperty("bridge_bind", "127.0.0.1");
             p.setProperty("auto_start_bridge", "true");
             return p;
         });
@@ -108,7 +108,7 @@ public final class NexusConfig {
             case "allow_combat", "legacy_mob_enabled" -> "false";
             case "pairing_token" -> newToken();
             case "bridge_port" -> Integer.toString(DEFAULT_BRIDGE_PORT);
-            case "bridge_bind" -> "0.0.0.0";
+            case "bridge_bind" -> "127.0.0.1";
             case "auto_start_bridge" -> "true";
             default -> "";
         };
@@ -169,7 +169,7 @@ public final class NexusConfig {
 
     public String pairingToken() { return client.getProperty("pairing_token", "").trim(); }
     public int bridgePort() { return (int) number(client, "bridge_port", DEFAULT_BRIDGE_PORT); }
-    public String bridgeBind() { return client.getProperty("bridge_bind", "0.0.0.0").trim(); }
+    public String bridgeBind() { return client.getProperty("bridge_bind", "127.0.0.1").trim(); }
     public boolean autoStartBridge() { return bool(client, "auto_start_bridge", true); }
 
     private double number(String key, double fallback) { return number(ai, key, fallback); }

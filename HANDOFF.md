@@ -4,15 +4,14 @@
 Minecraft NeoForge 1.21.1 мод + Windows-лаунчер для **второго реального игрока-бота** (отдельный клиент Minecraft), которым управляет AI через локальный bridge. Не NPC/FakePlayer.
 
 ## Что уже сделано (в коде)
-- Клиентский агент/контроллер: `ClientAgent`, `ClientController`, `ClientChatBridge`, `Navigator`, `InventoryController`, `CraftingController`, `RegistryIndex`.
-- AI провайдер OpenAI-compatible (`AiProvider`) с ретраями/диагностикой/редакцией ключей.
-- Управление задачами через локальную панель `http://127.0.0.1:18765/ui` (токен в `config/nexusbuddy-client.properties`).
-- Управление из игрового чата: `Нексус <задача>`, `Нексус стоп`, `Нексус статус`.
-- Локальный bridge теперь слушает `0.0.0.0:18765` (можно открыть панель с телефона в LAN): `http://192.168.3.8:18765/ui` (IP может меняться).
-- Старый серверный BuddyEntity/NPC отключён по умолчанию (`legacy_mob_enabled=false`).
-- Лаунчер WinForms: подготовка изолированной копии игры, установка jar/конфига, запуск TLauncher.
-- Исправлен баг лаунчера: не перезатирает уже настроенные `endpoint/model/api_key` обратно на OpenRouter.
-- В UI/статусе показывается текущий `endpoint/model/apiKeySet/bridge` (без ключа). Ошибки AI теперь включают endpoint/model для диагностики.
+- Новая архитектура (по последнему ТЗ): OpenCode -> локальный MCP сервер (`mcp_server.py`) -> HTTP bridge мода NexusBuddy -> уже запущенный Minecraft клиент -> текущий персонаж. **Без второго аккаунта/второго клиента.**
+- MCP сервер (Python stdio, без зависимостей): `mcp_server.py` с инструментами состояния/навигации/действий/инвентаря/блоков/задач (`get_player_state`, `move_to`, `break_block`, `start_task`, `nexus_diagnose` и др.).
+- Конфиг OpenCode: `opencode.jsonc` (локальный MCP `nexus-buddy`).
+- Скрипт установки: `setup.ps1`. Инструкция: `README_NEXUS_MCP.md`.
+- Bridge/мод расширен: `inspect_block`, `get_target_block`, `get_container_contents`, алиасы `move_to/look_at/rotate_camera`, больше полей состояния (hunger/xp/armor/biome/weather/time).
+- Безопасность: bridge по умолчанию `127.0.0.1`, токен авторизации.
+- Старый лаунчер/second-client артефакты остались в `dist/` как legacy, но основной путь теперь MCP + текущий клиент.
+
 
 ## Артефакты
 - Мод JAR: `dist/nexusbuddy-0.1.0.jar`

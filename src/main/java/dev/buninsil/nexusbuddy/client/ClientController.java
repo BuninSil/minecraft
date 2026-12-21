@@ -55,9 +55,10 @@ public final class ClientController {
     private static int useTicks;
 
     private static final Set<String> SAFE_ACTIONS = Set.of(
-            "move", "stop", "look", "attack", "use", "hotbar", "inventory_click", "drop", "equip",
+            "move", "stop", "look", "look_at", "rotate_camera", "attack", "use", "hotbar", "inventory_click", "drop", "equip",
             "open_inventory", "close_container", "mine_block", "place_block", "find_blocks", "find_entities",
-            "registry_query", "recipes", "mods", "navigate_to", "follow_player", "stay", "craft", "say", "status"
+            "registry_query", "recipes", "mods", "navigate_to", "move_to", "follow_player", "stay", "craft", "say", "status",
+            "inspect_block", "get_target_block", "get_container_contents"
     );
 
     private ClientController() {}
@@ -248,9 +249,20 @@ public final class ClientController {
                 result.addProperty("applied", true);
                 result.addProperty("ticks", moveTicks);
             }
-            case "look" -> {
-                float yaw = (float) optDouble(action, "yaw", player.getYRot());
-                float pitch = (float) optDouble(action, "pitch", player.getXRot());
+            case "look", "look_at", "rotate_camera" -> {
+                float yaw;
+                float pitch;
+                if (action.has("x") && action.has("y") && action.has("z")) {
+                    double dx = optDouble(action, "x", 0) - player.getX();
+                    double dy = optDouble(action, "y", 0) - (player.getY() + player.getEyeHeight());
+                    double dz = optDouble(action, "z", 0) - player.getZ();
+                    double horiz = Math.sqrt(dx * dx + dz * dz);
+                    yaw = (float) (Math.toDegrees(Math.atan2(-dx, dz)));
+                    pitch = (float) (-Math.toDegrees(Math.atan2(dy, horiz)));
+                } else {
+                    yaw = (float) optDouble(action, "yaw", player.getYRot());
+                    pitch = (float) optDouble(action, "pitch", player.getXRot());
+                }
                 player.setYRot(yaw);
                 player.setXRot(Math.max(-90f, Math.min(90f, pitch)));
                 player.setYHeadRot(yaw);
@@ -299,7 +311,7 @@ public final class ClientController {
             case "mods" -> {
                 return RegistryIndex.mods(mc, clampInt(optInt(action, "limit", 100), 1, 500)).toString();
             }
-            case "navigate_to" -> {
+            case "navigate_to", "move_to" -> {
                 if (!action.has("x") || !action.has("y") || !action.has("z")) return fail(type, "navigate_to requires x,y,z");
                 BlockPos target = new BlockPos(optInt(action, "x", 0), optInt(action, "y", 0), optInt(action, "z", 0));
                 boolean ok = Navigator.navigateTo(target);
@@ -307,6 +319,55 @@ public final class ClientController {
                 result.addProperty("applied", ok);
                 result.add("navigation", Navigator.status());
                 if (!ok) result.addProperty("reason", "cannot start navigation");
+            }
+            case "inspect_block" -> {
+                if (!action.has("x") || !action.has("y") || !action.has("z")) return fail(type, "inspect_block requires x,y,z");
+                BlockPos p = new BlockPos(optInt(action, "x", 0), optInt(action, "y", 0), optInt(action, "z", 0));
+                var bs = mc.level.getBlockState(p);
+                result.addProperty("accepted", true);
+                result.addProperty("applied", true);
+                result.addProperty("x", p.getX()); result.addProperty("y", p.getY()); result.addProperty("z", p.getZ());
+                result.addProperty("id", String.valueOf(BuiltInRegistries.BLOCK.getKey(bs.getBlock())));
+                result.addProperty("air", bs.isAir());
+                result.addProperty("requiresCorrectTool", bs.requiresCorrectToolForDrops());
+                result.addProperty("destroySpeed", bs.getDestroySpeed(mc.level, p));
+                JsonObject props = new JsonObject();
+                for (var entry : bs.getValues().entrySet()) props.addProperty(String.valueOf(entry.getKey().getName()), String.valueOf(entry.getValue()));
+                result.add("properties", props);
+                var be = mc.level.getBlockEntity(p);
+                result.addProperty("hasBlockEntity", be != null);
+                if (be != null) result.addProperty("blockEntityType", String.valueOf(BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(be.getType())));
+            }
+            case "get_target_block" -> {
+                result.addProperty("accepted", true);
+                result.addProperty("applied", true);
+                if (mc.hitResult instanceof BlockHitResult bhr) {
+                    BlockPos p = bhr.getBlockPos();
+                    var bs = mc.level.getBlockState(p);
+                    result.addProperty("x", p.getX()); result.addProperty("y", p.getY()); result.addProperty("z", p.getZ());
+                    result.addProperty("id", String.valueOf(BuiltInRegistries.BLOCK.getKey(bs.getBlock())));
+                    result.addProperty("face", bhr.getDirection().getName());
+                } else {
+                    result.addProperty("reason", "not targeting a block");
+                }
+            }
+            case "get_container_contents" -> {
+                result.addProperty("accepted", true);
+                result.addProperty("applied", true);
+                result.addProperty("containerId", player.containerMenu.containerId);
+                result.addProperty("containerType", player.containerMenu.getClass().getSimpleName());
+                JsonArray menuSlots = new JsonArray();
+                for (int i = 0; i < player.containerMenu.slots.size(); i++) {
+                    ItemStack stack = player.containerMenu.getSlot(i).getItem();
+                    if (stack.isEmpty()) continue;
+                    JsonObject slot = new JsonObject();
+                    slot.addProperty("slot", i);
+                    slot.addProperty("item", String.valueOf(BuiltInRegistries.ITEM.getKey(stack.getItem())));
+                    slot.addProperty("name", stack.getHoverName().getString());
+                    slot.addProperty("count", stack.getCount());
+                    menuSlots.add(slot);
+                }
+                result.add("slots", menuSlots);
             }
             case "follow_player" -> {
                 String name = optString(action, "name");
@@ -545,13 +606,32 @@ public final class ClientController {
         state.addProperty("yaw", player.getYRot());
         state.addProperty("pitch", player.getXRot());
         state.addProperty("health", player.getHealth());
+        state.addProperty("maxHealth", player.getMaxHealth());
         state.addProperty("food", player.getFoodData().getFoodLevel());
+        state.addProperty("hunger", player.getFoodData().getFoodLevel());
         state.addProperty("saturation", player.getFoodData().getSaturationLevel());
+        state.addProperty("experienceLevel", player.experienceLevel);
+        state.addProperty("experienceProgress", player.experienceProgress);
         state.addProperty("onGround", player.onGround());
         state.addProperty("gameMode", mc.gameMode == null ? "unknown" : mc.gameMode.getPlayerMode().getName());
         state.addProperty("selectedSlot", player.getInventory().selected);
         state.addProperty("mainHand", stackDesc(player.getMainHandItem()));
         state.addProperty("offHand", stackDesc(player.getOffhandItem()));
+        JsonObject armor = new JsonObject();
+        armor.addProperty("head", stackDesc(player.getInventory().getArmor(3)));
+        armor.addProperty("chest", stackDesc(player.getInventory().getArmor(2)));
+        armor.addProperty("legs", stackDesc(player.getInventory().getArmor(1)));
+        armor.addProperty("feet", stackDesc(player.getInventory().getArmor(0)));
+        state.add("armor", armor);
+        JsonObject equipment = new JsonObject();
+        equipment.addProperty("mainHand", stackDesc(player.getMainHandItem()));
+        equipment.addProperty("offHand", stackDesc(player.getOffhandItem()));
+        equipment.add("armor", armor);
+        state.add("equipment", equipment);
+        state.addProperty("worldTime", mc.level.getDayTime());
+        state.addProperty("isRaining", mc.level.isRaining());
+        state.addProperty("isThundering", mc.level.isThundering());
+        try { state.addProperty("biome", String.valueOf(mc.level.getBiome(player.blockPosition()).unwrapKey().map(k -> k.location().toString()).orElse("unknown"))); } catch (Throwable ignored) {}
         state.addProperty("lastAction", lastAction);
         state.addProperty("lastActionError", lastActionError);
         state.addProperty("lastActionMsAgo", lastActionMs == 0 ? -1 : (System.currentTimeMillis() - lastActionMs));
