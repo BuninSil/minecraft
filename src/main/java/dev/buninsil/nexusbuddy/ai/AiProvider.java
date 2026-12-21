@@ -91,7 +91,7 @@ public final class AiProvider {
                     String detail = extractError(response.body());
                     BuddyLog.warn("AI provider HTTP " + status + ": " + truncate(redact(detail), 700));
                     writeDiagnostic("HTTP " + status + " — " + truncate(redact(detail), 500));
-                    IOException failure = new IOException("AI provider HTTP " + status + ": " + explain(status, detail));
+                    IOException failure = new IOException("AI provider HTTP " + status + ": " + explain(status, detail) + " [endpoint=" + safe(config.endpoint()) + ", model=" + safe(config.model()) + "]");
                     if (!retryable(status)) throw failure;
                     lastFailure = failure;
                     backoff(attempt);

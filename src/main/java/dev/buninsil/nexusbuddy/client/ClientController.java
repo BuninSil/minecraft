@@ -144,6 +144,10 @@ public final class ClientController {
                 MAIN_THREAD.add(() -> releaseKeys(Minecraft.getInstance()));
                 respond(ex, 200, "{\"stopped\":true}");
             });
+            instance.createContext("/config", ex -> {
+                if (!authorized(ex)) { respond(ex, 401, "{\"error\":\"unauthorized\"}"); return; }
+                respond(ex, 200, safeConfigJson());
+            });
             instance.createContext("/action", ex -> {
                 if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) { respond(ex, 405, "{\"error\":\"POST required\"}"); return; }
                 if (!authorized(ex)) { respond(ex, 401, "{\"error\":\"unauthorized\"}"); return; }
@@ -623,7 +627,29 @@ public final class ClientController {
         state.add("nearbyEntities", nearbyEntities);
         state.add("agent", ClientAgent.status());
         state.add("navigation", Navigator.status());
+        state.add("config", safeConfigObject());
         return state.toString();
+    }
+
+    private static String safeConfigJson() {
+        return safeConfigObject().toString();
+    }
+
+    private static JsonObject safeConfigObject() {
+        JsonObject c = new JsonObject();
+        try {
+            NexusConfig cfg = NexusConfig.load();
+            c.addProperty("endpoint", cfg.endpoint());
+            c.addProperty("model", cfg.model());
+            c.addProperty("apiKeySet", cfg.apiKey() != null && !cfg.apiKey().isBlank());
+            c.addProperty("serverAddress", cfg.serverAddress());
+            c.addProperty("botName", cfg.botName());
+            c.addProperty("bridgeBind", cfg.bridgeBind());
+            c.addProperty("bridgePort", cfg.bridgePort());
+        } catch (Throwable t) {
+            c.addProperty("error", String.valueOf(t.getMessage()));
+        }
+        return c;
     }
 
     private static String stackDesc(ItemStack stack) {
@@ -658,16 +684,17 @@ public final class ClientController {
                 + "button{border:0;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;background:#6ea8ff;color:#08111f}"
                 + "button.stop{background:#ff7b7b}button.secondary{background:#8aa0b8}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0e1520;border-radius:10px;padding:12px;color:#c5d3e4;max-height:520px;overflow:auto;margin:0}"
                 + "#status{color:#8ed6a4;font-weight:600;margin:10px 0}.small{font-size:12px;color:#9aabc0}@media(max-width:900px){main{grid-template-columns:1fr}}"
-                + "</style></head><body><main><section class='card'><h1>Nexus Buddy</h1><p>Локальная панель управления вторым игроком. Ключ API не показывается.</p>"
-                + "<textarea id='task' placeholder='Например: подойди к ближайшему дереву, добудь 4 бревна и положи в инвентарь.'></textarea>"
+                + "</style></head><body><main><section class='card'><h1>Nexus Buddy</h1><p>Локальная панель управления реальным клиентом-ботом. Работает в вашей LAN (токен обязателен).</p>"
+                + "<textarea id='task' placeholder='Например: добудь 4 бревна и отдай игроку BuninSil'></textarea>"
                 + "<div class='row'><button id='start'>Выполнить</button><button class='stop' id='stop'>Стоп</button><button class='secondary' id='refresh'>Обновить</button></div>"
-                + "<div id='status'>Подключение...</div><div class='small'>Если клиент не в мире, состояние будет недоступно.</div>"
-                + "<h3>Последний ответ</h3><pre id='reply'>-</pre></section>"
-                + "<section class='card'><h3>Состояние</h3><pre id='state'>Ожидание...</pre></section></main><script>"
+                + "<div id='status'>Подключение...</div>"
+                + "<div class='small' id='cfg'>Конфиг: ...</div>"
+                + "<h3>Ответ агента</h3><pre id='reply'>-</pre></section>"
+                + "<section class='card'><h3>Состояние</h3><pre id='state'>Загрузка...</pre></section></main><script>"
                 + "const token=" + jsonString(token) + ";"
                 + "async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const t=await r.text();try{return JSON.parse(t);}catch(e){return {raw:t,status:r.status};}}"
-                + "async function refresh(){try{const s=await api('/state');document.getElementById('state').textContent=JSON.stringify(s,null,2);const a=await api('/agent/status');document.getElementById('status').textContent=(a.running?'ИИ выполняет задачу':'ИИ ожидает задачу')+(a.task?' — '+a.task:'');document.getElementById('reply').textContent=(a.lastReply||'-')+(a.lastError?'\\nОшибка: '+a.lastError:'');}catch(e){document.getElementById('status').textContent='Ошибка связи: '+e;}}"
-                + "document.getElementById('start').onclick=async()=>{const task=document.getElementById('task').value.trim();if(!task)return;const r=await api('/task',{task});document.getElementById('status').textContent=r.accepted?'Задача принята':('Не удалось: '+(r.error||'ошибка'));await refresh();};"
+                + "async function refresh(){try{const s=await api('/state');document.getElementById('state').textContent=JSON.stringify(s,null,2);const a=await api('/agent/status');document.getElementById('status').textContent=(a.running?'Задача выполняется':'Ожидает задачу')+(a.task?' — '+a.task:'');document.getElementById('reply').textContent=(a.lastReply||'-')+(a.lastError?'\\nОшибка: '+a.lastError:'');const c=s.config||await api('/config');if(c)document.getElementById('cfg').textContent='Конфиг: endpoint='+ (c.endpoint||'?') +' | model='+(c.model||'?')+' | apiKey='+(c.apiKeySet?'set':'NOT SET')+' | bridge='+ (c.bridgeBind||'?')+':'+(c.bridgePort||'?');}catch(e){document.getElementById('status').textContent='Ошибка панели: '+e;}}"
+                + "document.getElementById('start').onclick=async()=>{const task=document.getElementById('task').value.trim();if(!task)return;const r=await api('/task',{task});document.getElementById('status').textContent=r.accepted?'Задача принята':('Не принято: '+(r.error||'ошибка'));await refresh();};"
                 + "document.getElementById('stop').onclick=async()=>{await api('/agent/stop',{});await refresh();};"
                 + "document.getElementById('refresh').onclick=refresh;refresh();setInterval(refresh,2500);"
                 + "</script></body></html>";
