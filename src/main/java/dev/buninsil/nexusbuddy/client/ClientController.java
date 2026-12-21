@@ -75,7 +75,12 @@ public final class ClientController {
             Navigator.onWorldExit();
             return;
         }
-        Navigator.onClientTick(mc);
+        try {
+            Navigator.onClientTick(mc);
+        } catch (Throwable t) {
+            BuddyLog.error("Navigator tick failed", t);
+            try { Navigator.stop(); } catch (Throwable ignored) {}
+        }
         if (moveTicks > 0) {
             mc.options.keyUp.setDown(forward > 0);
             mc.options.keyDown.setDown(forward < 0);

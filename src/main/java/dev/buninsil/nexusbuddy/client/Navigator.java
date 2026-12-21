@@ -25,8 +25,8 @@ import java.util.Set;
  * Client-side bounded navigator. All Minecraft state access must happen from the client thread.
  */
 public final class Navigator {
-    private static final int DEFAULT_RADIUS = 24;
-    private static final int MAX_NODES = 8000;
+    private static final int DEFAULT_RADIUS = 20;
+    private static final int MAX_NODES = 2500;
     private static final int RECALC_TICKS = 100;
     private static final int STUCK_TICKS = 45;
     private static final double STUCK_EPSILON = 0.08D;
@@ -226,7 +226,8 @@ public final class Navigator {
                 return;
             }
 
-            boolean needRecalc = path.isEmpty() || pathIndex >= path.size() || ticksSinceRecalc >= RECALC_TICKS || stuckTicks >= STUCK_TICKS;
+            boolean noPath = path.isEmpty() || pathIndex >= path.size();
+            boolean needRecalc = (noPath && ticksSinceRecalc >= 20) || ticksSinceRecalc >= RECALC_TICKS || stuckTicks >= STUCK_TICKS;
             if (needRecalc) {
                 if (stuckTicks >= STUCK_TICKS) {
                     retries++;
@@ -240,8 +241,9 @@ public final class Navigator {
                     pathIndex = 0;
                     lastPathLength = 0;
                     reason = "no path";
+                    retries++;
                     releaseMovementKeys(mc);
-                    if (retries++ > MAX_RETRIES) {
+                    if (retries > MAX_RETRIES) {
                         stopInternal("no path (retry limit)");
                     }
                     return;
